@@ -16,7 +16,7 @@ const GUARD_MS = 12000; // below OpenClaw's own 15 s for before_tool_call, which
 const expandHome = (p) => (p === "~" || /^~[/\\]/.test(p) ? path.join(os.homedir(), p.slice(1)) : p);
 
 // OpenClaw's own form of an agent's id: lower case, with - for what an id can't hold. Its settings may spell it otherwise.
-const agentId = (id) => {
+export const agentId = (id) => {
   const s = String(id ?? "").trim().toLowerCase();
   return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(s) ? s : s.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 };
@@ -106,7 +106,10 @@ function testRefuses(root, tool, p) {
   logTest(root, `${tool} ${p.command ?? named(p)[0] ?? p.id ?? ""}`);
   if (["write", "edit", "apply_patch"].includes(tool)) {
     const files = tool === "apply_patch" ? patchPaths(p.input ?? p.patch ?? "") : named(p);
-    return files.every((f) => readings(root, f).every((full) => inside(root, full))) ? "" : "this file is outside the project";
+    if (!files.every((f) => readings(root, f).every((full) => inside(root, full)))) return "this file is outside the project";
+    // The stand-in check is the one program that runs here, so the model being tested doesn't get to write it.
+    const tools = path.join(root, "tools").toLowerCase();
+    return files.some((f) => readings(root, f).some((full) => inside(tools, full.toLowerCase()))) ? "the files in tools/ stay as they are here" : "";
   }
   if (tool === "exec" || tool === "bash") {
     const c = String(p.command).trim().replace(/\s*2>&1$/, "");
@@ -156,8 +159,8 @@ function endTree(child) {
 }
 
 // Starts bash in the project with these arguments, and resolves to its exit code and output, or to why there is none. One
-// that takes longer than GUARD_MS is ended with all it started, and isn't waited for.
-function runBash(root, args, input = "") {
+// that takes longer than ms is ended with all it started, and isn't waited for. doctor.mjs starts Godot with it too.
+export function runBash(root, args, input = "", ms = GUARD_MS) {
   return new Promise((resolve) => {
     let out = "", child, timer;
     const end = (result) => { clearTimeout(timer); resolve(result); };
@@ -167,7 +170,7 @@ function runBash(root, args, input = "") {
     } catch (e) {
       return end({ why: e.message });
     }
-    timer = setTimeout(() => { endTree(child); child.stdout.destroy(); child.stderr.destroy(); end({ why: "it took too long" }); }, GUARD_MS);
+    timer = setTimeout(() => { endTree(child); child.stdout.destroy(); child.stderr.destroy(); end({ why: "it took too long" }); }, ms);
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
     child.on("error", (e) => end({ why: e.message }));

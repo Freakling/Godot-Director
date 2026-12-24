@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T58 · B8 · R1
+**Next IDs:** T59 · B8 · R1
 
 ## Queue
+
+### T58 · The builder, the reviewer and the researcher as OpenClaw agents, a doctor and a model test · done · M · agent
+- Touches: framework/.openclaw/setup.mjs (new), framework/.openclaw/doctor.mjs (new), framework/.openclaw/qualify.mjs (new), framework/.openclaw/openclaw.mjs (new), framework/.openclaw/plugin/core.js, framework/.godot-director/rules.md, framework/.godot-director/procedures/design.md, framework/.godot-director/procedures/next-task.md, framework/.godot-director/procedures/refresh-model-sizing.md, project/AGENTS.md, tests/openclaw-scripts.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup makes the builder, the reviewer and the researcher as OpenClaw agents, and the last two can't write (test) · the doctor names each problem with its fix, Godot itself included, and tests a model on this framework's own procedures; a model that fails can't change files unless the user overrides it (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T369
 
 ### T57 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
 - Touches: install.sh, framework/.openclaw/plugin/ (new), tests/openclaw-plugin.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md

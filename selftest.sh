@@ -1635,10 +1635,33 @@ if command -v node >/dev/null 2>&1; then
 else
   printf '  skip  the OpenClaw plugin (needs Node)\n'
 fi
+# setup.mjs, doctor.mjs and the model test come with the OpenClaw adapter, and an upgrade keeps them in step.
+_scripts=1
+for _g in openclaw setup doctor qualify; do
+  cmp -s "$src/framework/.openclaw/$_g.mjs" "$claw_game/.openclaw/$_g.mjs" && grep -q "$(printf '\t').openclaw/$_g.mjs$" "$claw_game/.godot-director/manifest" || _scripts=0
+done
+[ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the doctor and the model test" || bad "OpenClaw gets the setup, the doctor and the model test" "$(ls -A "$claw_game/.openclaw" 2>&1)"
+rm "$claw_game/.openclaw/doctor.mjs"
+grep -v "$(printf '\t').openclaw/qualify.mjs$" "$claw_game/.godot-director/manifest" > "$work/manifest-claw" && cp "$work/manifest-claw" "$claw_game/.godot-director/manifest"
+rm "$claw_game/.openclaw/qualify.mjs"
+out="$(bash "$src/install.sh" "$claw_game" 2>&1)"
+cmp -s "$src/framework/.openclaw/doctor.mjs" "$claw_game/.openclaw/doctor.mjs" && cmp -s "$src/framework/.openclaw/qualify.mjs" "$claw_game/.openclaw/qualify.mjs" \
+  && ok "an upgrade puts back a missing script and adds a new one" || bad "an upgrade puts back a missing script and adds a new one" "$out"
+if command -v node >/dev/null 2>&1; then
+  scripts_game="$work/scripts-claw"; new_repo "$scripts_game"
+  bash "$src/install.sh" --tools openclaw "$scripts_game" >/dev/null 2>&1; mkdir -p "$scripts_game/director"
+  out="$(node "$src/tests/openclaw-scripts.mjs" "$scripts_game" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  ok ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw setup, doctor and model test work, against stand-ins for OpenClaw and Godot" \
+    || bad "the OpenClaw setup, doctor and model test work, against stand-ins for OpenClaw and Godot" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw setup and doctor (needs Node)\n'
+fi
 core_game="$work/tools-none"; new_repo "$core_game"   # what --tools none installs is tested in installer-c
 plain_game="$work/tools-default"; new_repo "$plain_game"
 out="$(bash "$src/install.sh" "$plain_game" 2>&1)"
-[ -f "$plain_game/.claude/settings.json" ] && [ -f "$plain_game/CLAUDE.md" ] && [ ! -e "$plain_game/.agents" ] \
+[ -f "$plain_game/.claude/settings.json" ] && [ -f "$plain_game/CLAUDE.md" ] && [ ! -e "$plain_game/.agents" ] && [ ! -e "$plain_game/.openclaw" ] \
   && ok "without --tools a new game gets the Claude Code adapter only" || bad "without --tools a new game gets the Claude Code adapter only" "$out"
 
 # A game from before --tools has no # tools line: it keeps the Claude adapter. Changing the choice removes

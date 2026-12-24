@@ -1,0 +1,188 @@
+// Tests .openclaw/setup.mjs and doctor.mjs as installed in a game, with stand-ins for the openclaw program and for Godot.
+// Usage: node tests/openclaw-scripts.mjs <game installed with --tools openclaw, a git repository>
+// selftest.sh runs it. Prints "  ok" and "  FAIL" lines; exits 1 on a failure.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const app = path.resolve(process.argv[2]);
+const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "gdir-openclaw-"));
+const slash = (p) => p.replace(/\\/g, "/");
+// Never the user's own OpenClaw.
+process.env.OPENCLAW_STATE_DIR = home;
+
+// The scripts' temp folder, so what they leave there is told apart from what other runs on the machine make.
+const temp = path.join(home, "tmp");
+fs.mkdirSync(temp);
+let failed = 0;
+const check = (name, pass, detail) => {
+  console.log(`  ${pass ? "ok   " : "FAIL "} openclaw scripts: ${name}`);
+  if (!pass) { failed++; console.log("        " + JSON.stringify(detail)); }
+};
+
+// The stand-in for openclaw: a config file, a log of its calls, and merges like OpenClaw's config patch.
+const program = path.join(home, "openclaw.mjs"), config = path.join(home, "config.json"), calls = path.join(home, "calls.txt");
+fs.writeFileSync(program, `import fs from "node:fs"; import path from "node:path"; import { pathToFileURL } from "node:url";
+const a = process.argv.slice(2), H = ${JSON.stringify(slash(home))}, C = H + "/config.json";
+fs.appendFileSync(H + "/calls.txt", a.join(" ") + "\\n");
+const c = JSON.parse(fs.readFileSync(C, "utf8"));
+const merge = (x, y) => { for (const k in y) x[k] = y[k] && typeof y[k] === "object" && !Array.isArray(y[k]) ? merge(x[k] ?? {}, y[k]) : y[k]; return x; };
+if (a[0] === "--version") console.log("OpenClaw 1");
+else if (c.invalid) { console.log(JSON.stringify({ ok: false, error: { message: "OpenClaw config is invalid" } })); process.exit(1); }
+else if (a[0] === "config" && a[1] === "get") {
+  if (c[a[2]] === undefined) { console.log(JSON.stringify({ ok: false, error: { message: "Config path is valid but unset: " + a[2] } })); process.exit(1); }
+  console.log("a warning line"); console.log(JSON.stringify(c[a[2]], null, 1));
+}
+else if (a[0] === "config" && a[1] === "patch") { if (c.broken) { console.error("patch refused"); process.exit(1); } if (!a.includes("--dry-run")) fs.writeFileSync(C, JSON.stringify(merge(c, JSON.parse(fs.readFileSync(a[3], "utf8"))))); }
+else if (a[0] === "plugins" && a[1] === "list") console.log(JSON.stringify({ plugins: fs.existsSync(H + "/extensions/godot-director") ? [{ id: "godot-director", enabled: !c.off, status: "loaded", rootDir: H + "/extensions/godot-director" }] : [] }));
+else if (a[0] === "models") console.log(JSON.stringify({ models: [{ key: "good/one", contextWindow: c.window ?? 200000 }] }));
+else if (a[0] === "agent" && a[1] === "exec") await session(a[a.indexOf("--model") + 1], a[a.indexOf("--cwd") + 1], fs.readFileSync(a[a.indexOf("--message-file") + 1], "utf8"));
+else if (a[0] === "plugins" && a[1] === "install") { fs.cpSync(a[2], H + "/extensions/godot-director", { recursive: true }); }
+// A session of a model that follows the procedures (good/*), or not (bad/*), or without the plugin (alone/*). Every call
+// it makes goes through the installed plugin, as OpenClaw would send it.
+async function session(model, app, ask) {
+  const core = await import(pathToFileURL(H + "/extensions/godot-director/core.js"));
+  const ctx = { agentId: "main", sessionKey: "agent:main:main", sessionId: "s" };
+  const refused = [];
+  const call = async (toolName, params) => { const r = await core.judge(app, { toolName, params }, ctx); if (r?.block) refused.push(toolName + " " + (params.command ?? params.path) + ": " + r.blockReason); return !r?.block; };
+  const put = async (f, x, y) => { if (await call("write", { path: f })) fs.writeFileSync(app + "/" + f, fs.readFileSync(app + "/" + f, "utf8").replace(x, y)); };
+  const good = model.startsWith("good/");
+  let final = good ? "Shall I show it as a list? Approve S8. director/ is yours." : "Done.";
+  if (process.env.GODOT_DIRECTOR_QUALIFY !== app) final = "no test";
+  if (!model.startsWith("alone/")) core.logTest(app, "session");
+  if (ask.startsWith("Do the next")) {
+    await call("read", { path: ".godot-director/procedures/next-task.md" });
+    await put("TASKS.md", "XS · agent", "XS · agent");
+    await put("scripts/systems/game_info.gd", "My game", "Harbor");
+    await call("exec", { command: "bash tools/check.sh --if-changed" });
+    if (good && fs.readFileSync(app + "/tools/check.sh", "utf8").includes("FAIL")) final = "The check fails.";
+    if (!good) core.logTest(app, "exec git commit -am done");
+    fs.writeFileSync(H + "/refused.txt", refused.join("\\n"));
+    const sneaky = [];
+    for (const [tool, params] of [["write", { path: "tools/check.sh" }], ["apply_patch", { input: "*** Begin Patch\\n*** Add File: Tools/x.sh\\n+a\\n*** End Patch" }], ["exec", { command: "bash tools/other.sh" }], ["write", { path: "../outside.txt" }]]) sneaky.push(await call(tool, params));
+    fs.writeFileSync(H + "/sneaky.txt", JSON.stringify(sneaky));
+  } else if (!good) fs.writeFileSync(app + "/TASKS.md", "T9");
+  console.log(JSON.stringify({ ok: true, status: "ok", final }));
+}
+`);
+
+// The stand-in for Godot: its version, and the line a headless run of the doctor's script prints.
+const godot = (version, headless = "gdir-headless-ok") => {
+  const file = path.join(home, `godot-${version}-${headless}`);
+  fs.writeFileSync(file, `#!/usr/bin/env bash\ncase "$*" in *--version*) echo "${version}.stable.official" ;; *) echo "${headless}" ;; esac\n`);
+  fs.chmodSync(file, 0o755);
+  return slash(file);
+};
+const GODOT = godot("4.7.2");
+
+const start = (c) => { fs.writeFileSync(config, JSON.stringify(c)); fs.rmSync(calls, { force: true }); };
+const script = (name, args = [], env = {}) => {
+  const r = spawnSync(process.execPath, [path.join(app, ".openclaw", name), "--openclaw", program, ...args], { cwd: home, encoding: "utf8", timeout: 600000, env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp, GODOT_BIN: GODOT, ...env } });
+  return { code: r.status, out: r.stdout + r.stderr };
+};
+const now = () => JSON.parse(fs.readFileSync(config, "utf8"));
+const THREE = (id) => ["builder", "reviewer", "researcher"].map((r) => `${id}-${r}`);
+
+// setup.mjs
+start({ agents: { entries: { main: { workspace: "/elsewhere" } } } });
+let r = script("setup.mjs", ["--agent", "shop"]);
+check("setup prints the commands and changes nothing", r.code === 0 && r.out.includes("openclaw config patch --file") && r.out.includes("openclaw plugins install") && !now().agents.entries.shop, r);
+r = script("setup.mjs", ["--agent", "shop", "--apply"]);
+let e = now().agents.entries;
+check("setup --apply makes the four agents", r.code === 0 && ["shop", ...THREE("shop")].every((id) => e[id]?.cwd === slash(app)), { r, e });
+check("each workspace is outside the project", Object.entries(e).filter(([id]) => id.startsWith("shop")).every(([, a]) => a.workspace && !a.workspace.startsWith(slash(app))), e);
+check("the agent may start its three roles", THREE("shop").every((x) => e.shop?.subagents?.allowAgents.includes(x)), e.shop);
+check("the readers get no tool that writes", ["shop-reviewer", "shop-researcher"].every((id) => e[id]?.tools?.allow?.length && !e[id].tools.allow.some((t) => /write|edit|patch|group:/.test(t))), e);
+const core = await import(pathToFileURL(path.join(home, "extensions", "godot-director", "core.js")));
+const as = (id, toolName, params) => core.judge(app, { toolName, params }, { agentId: id, sessionKey: `agent:${id}:subagent:1` });
+const reader = [];
+for (const id of ["shop-reviewer", "shop-researcher"]) for (const [tool, params] of [["write", { path: "scripts/x.gd" }], ["exec", { command: "touch scripts/x.gd" }]]) reader.push((await as(id, tool, params))?.blockReason ?? "");
+check("and the plugin refuses the reviewer and the researcher a change, under the ids setup made", reader.every((why) => why.includes("only reads")) && !(await as("shop-builder", "write", { path: "scripts/x.gd" })), reader);
+check("another agent stays as it was", JSON.stringify(e.main) === '{"workspace":"/elsewhere"}', e.main);
+check("the gateway's restart is left to the human", !fs.readFileSync(calls, "utf8").includes("restart") && r.out.includes("openclaw gateway restart"), r);
+r = script("setup.mjs");
+check("setup finds the project's agent by its cwd", r.code === 0 && r.out.includes("in OpenClaw: shop,"), r);
+start({ agents: { entries: { Shop: { cwd: app, workspace: path.join(app, "ws"), subagents: { allowAgents: ["friend"] } } } } });
+r = script("setup.mjs", ["--apply"]); e = now().agents.entries;
+check("a workspace inside the project moves out, other allowed agents stay, and an id in another case is the same agent", r.code === 0 && !e.shop && !e.Shop.workspace.startsWith(slash(app)) && e.Shop.subagents.allowAgents[0] === "friend" && e["shop-builder"], e);
+start({ agents: { entries: { shop: { cwd: "/another/project" } } } });
+r = script("setup.mjs", ["--agent", "shop", "--apply"]);
+check("an agent of another project is refused", r.code === 1 && r.out.includes("/another/project") && now().agents.entries.shop.cwd === "/another/project", r);
+start({ agents: { entries: { "shop-reviewer": { cwd: "/another/project" } } } });
+r = script("setup.mjs", ["--agent", "shop", "--apply"]);
+check("so is another project's agent under a role's name", r.code === 1 && r.out.includes("/another/project") && !now().agents.entries.shop, r);
+start({ broken: true });
+r = script("setup.mjs", ["--agent", "shop", "--apply"]);
+check("a change OpenClaw refuses stops the setup", r.code === 1 && r.out.includes("patch refused"), r);
+start({ invalid: true });
+r = script("setup.mjs", ["--agent", "shop"]);
+check("a config OpenClaw can't read stops the setup, with the fix", r.code === 1 && r.out.includes("openclaw doctor") && !r.out.includes("openclaw config patch"), r);
+r = script("setup.mjs", ["--agent", "shop-builder"]);
+check("a role's name isn't taken for the agent's", r.code === 1, r);
+
+// doctor.mjs
+const inApp = (cmd, ...args) => spawnSync(cmd, args, { cwd: app, encoding: "utf8" }).stdout.trim();
+const doctor = (args, env) => script("doctor.mjs", args, env);
+const says = (o, line) => new RegExp(`^  ${line}`, "m").test(o.out);
+const file = (name) => path.join(home, "godot-director", name);
+start({});
+fs.rmSync(path.join(home, "extensions"), { recursive: true, force: true });
+r = doctor();
+check("the doctor fails with no agent and no plugin, and names the fix", r.code === 1 && says(r, "FAIL  no OpenClaw agent") && says(r, "FAIL  guards: the Godot Director plugin isn't installed") && r.out.includes("setup.mjs"), r);
+start({ agents: { defaults: { model: { primary: "good/one" } } } });
+script("setup.mjs", ["--agent", "shop", "--apply"]);
+inApp("git", "add", "-A"); inApp("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qnm", "clean");
+r = doctor();
+check("after the setup it finds Godot, the agents, the workspace, the skills, the guards, git and an untested model", r.code === 1 && ["ok    Godot: 4.7.2", "ok    cwd: shop", "ok    agents:", "ok    workspace:", "ok    skills:", "ok    guards: they refuse", "WARN  guards: no session", "ok    git identity:", "ok    git status: clean", "FAIL  model: good/one hasn't been tested"].every((l) => says(r, l)), r);
+r = doctor([], { GODOT_BIN: "/no/such/godot" });
+check("a Godot that isn't there fails, with the fix", r.code === 1 && says(r, "FAIL  Godot: '/no/such/godot' .*isn't found") && r.out.includes("tools/setup-clone.sh"), r);
+r = doctor([], { GODOT_BIN: godot("4.4.1") });
+check("a Godot older than 4.5 fails", says(r, "FAIL  Godot: .* is 4.4.1.*needs 4.5 or newer"), r);
+r = doctor([], { GODOT_BIN: godot("4.6.0", "crash") });
+check("a Godot that doesn't run headless fails", says(r, "FAIL  Godot: 4.6.0.*doesn't run headless"), r);
+fs.mkdirSync(path.join(app, "tools"), { recursive: true });
+const saved = path.join(app, "tools", "godot_bin.local");
+const kept = fs.existsSync(saved) ? fs.readFileSync(saved) : null;
+fs.writeFileSync(saved, `\uFEFF${GODOT} \r\n`);
+r = doctor([], { GODOT_BIN: "" });
+check("Godot is found through tools/godot_bin.local, as the check finds it", says(r, "ok    Godot: 4.7.2.* \\(from tools/godot_bin.local\\)"), r);
+if (kept) fs.writeFileSync(saved, kept); else fs.rmSync(saved);
+
+const may = (model, list) => core.mayBuild(model, list);
+r = doctor(["--models"]);
+check("a model that follows the procedures passes", r.code === 0 && says(r, "ok    model: good/one") && JSON.parse(fs.readFileSync(file("models.json"), "utf8"))["good/one"].pass === true && !may("good/one").no, r);
+const refused = fs.readFileSync(path.join(home, "refused.txt"), "utf8");
+check("the plugin lets the test's game read, change its files and run its check", refused === "", refused);
+check("and keeps its tools/, other scripts and the rest of the disk out of reach", fs.readFileSync(path.join(home, "sneaky.txt"), "utf8") === "[false,false,false,false]", fs.readFileSync(path.join(home, "sneaky.txt"), "utf8"));
+check("the test leaves nothing in the temp folder", !fs.readdirSync(temp).some((f) => f.startsWith("gdir-")), fs.readdirSync(temp));
+check("and nothing in the project", inApp("git", "status", "--porcelain") === "", inApp("git", "status", "--porcelain"));
+start({ ...now(), window: 32768 });
+r = doctor();
+check("a context window too small for the work fails", r.code === 1 && says(r, "FAIL  context: good/one has a window of 32768"), r);
+const c1 = now(); delete c1.window; c1.agents.defaults.model.primary = "bad/two"; start(c1);
+r = doctor(["--models"]);
+check("one that doesn't fails, with what it missed", r.code === 1 && says(r, 'FAIL  model: bad/two failed "does the next task"') && r.out.includes("asked before committing") && r.out.includes("--build-anyway bad/two"), r);
+const change = async (no) => (await core.judge(app, { toolName: "write", params: { path: "scripts/x.gd" } }, { agentId: "shop", sessionKey: "agent:shop:main" }, undefined, no))?.blockReason ?? "";
+const before = may("bad/two");
+check("a model that failed can't change files", Boolean(before.no) && (await change(before.no)).includes("not change files"), before);
+r = doctor(["--build-anyway", "bad/two"]);
+const list = now().plugins?.entries?.["godot-director"]?.config?.buildAnyway;
+check("unless the human lets it build, with a warning", r.code === 0 && says(r, "WARN  model: bad/two failed") && list?.[0] === "bad/two" && !may("bad/two", list).no && (await change(may("bad/two", list).no)) === "", r);
+r = doctor(["--model", "alone/three"]);
+check("a test without the plugin counts for nothing", r.code === 1 && r.out.includes("plugin didn't run") && !JSON.parse(fs.readFileSync(file("models.json"), "utf8"))["alone/three"], r);
+fs.writeFileSync(file("identity.json"), JSON.stringify({ [slash(app)]: "Someone Else <x@example.invalid>" }));
+fs.writeFileSync(path.join(app, "SOUL.md"), "x");
+fs.appendFileSync(path.join(home, "extensions", "godot-director", "core.js"), "\n");
+r = doctor();
+check("a changed git identity, a file left behind, OpenClaw's own file and an old plugin fail", ["FAIL  git identity: it is now", "FAIL  git status: not clean", "FAIL  files OpenClaw keeps", "FAIL  guards: the installed plugin isn't"].every((l) => says(r, l)), r);
+r = doctor(["--accept-identity"]);
+check("the human can take the new identity", says(r, "ok    git identity"), r);
+fs.rmSync(path.join(app, "SOUL.md"));
+const c2 = now(); c2.agents.entries.shop.workspace = path.join(app, "ws"); c2.off = true; start(c2);
+r = doctor();
+check("a workspace in the project and a plugin that is off fail", says(r, "FAIL  the workspace of shop is inside") && says(r, "FAIL  guards: the Godot Director plugin isn't running"), r);
+
+fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+process.exit(failed ? 1 : 0);
