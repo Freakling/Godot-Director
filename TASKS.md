@@ -4,9 +4,21 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T60 · B11 · R1
+**Next IDs:** T60 · B13 · R1
 
 ## Queue
+
+### B12 · The guard of director/ and .git misses a cd before bash -c, and some heredocs a shell runs · done · S · agent · low
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cd director && bash -c 'rm notes.md'`, or `bash <<'EOF'` with `rm -rf director`, or with `cd director` and `touch new` on two lines → expected: refused / actual: they passed, and so did the `cd .git` forms; a heredoc with `rm director/notes.md` was refused already
+- GDD: (none)
+- Source: Director-Driven-Development B91
+
+### B11 · Ways past the approval gate that the review of SaaSAllTheThings' copy found · done · M · agent · med
+- Touches: framework/tools/records.sh, framework/.githooks/commit-msg, framework/.claude/hooks/guard-protected.sh, framework/.claude/hooks/guard-git.sh, framework/.claude/hooks/record-watch.sh, ONBOARDING.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: (1) remove TASKS.md once its items are done or proposed, commit, and add it back with new `todo` items; (2) change a `proposed` item's outcome on a branch while main makes it `todo`, and merge without a conflict; (3) write `.godot-director/state/records/S1.approval` in another worktree with the file tool; (4) `cd .godot-director/state && cp x records/S1.approval`; (5) `if git fetch; then git cherry-pick abc123; fi`; (6) `bash <<'E'` with `bash tools/rec*.sh approve S1` as its body; (7) remove record-paths.sh and edit the decisions; (8) on Windows, change the line endings of the decisions to CRLF beside another record file → expected: 1 to 7 refused, 8 free / actual: 1 to 7 passed, and 8 was refused for lines that hadn't changed
+- GDD: (none)
+- Source: Director-Driven-Development B92
 
 ### B10 · An upgrade adds a second heading to .gitignore and .gitattributes · done · XS · agent · low
 - Touches: install.sh, selftest.sh, CHANGELOG.md, TASKS.md
