@@ -32,14 +32,10 @@
       "WebFetch"
     ],
     "ask": [
-      "Bash(git push *)",
-      "PowerShell(git push *)",
       "Bash(git rebase *)",
       "PowerShell(git rebase *)",
       "Bash(git -c *)",
-      "PowerShell(git -c *)",
-      "Bash(git config *)",
-      "PowerShell(git config *)"
+      "PowerShell(git -c *)"
     ],
     "deny": [
       "Read(~/.ssh/**)",

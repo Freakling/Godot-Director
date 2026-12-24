@@ -245,7 +245,9 @@ slow_cmds=($'cat > scripts/hero.gd <<\'EOF\'\n'"$gd_body"$'EOF' $'@\'\n'"$gd_bod
 nm_body=""
 for ((si = 0; si < 300; si++)); do nm_body+=$'see C:\\Git\\bin\\bash.exe -c and git.exe -c here\n'; done
 slow_cmds+=($'cat > scripts/hero.gd <<\'EOF\'\n'"$nm_body"$'EOF' $'@\'\n'"$nm_body"$'\'@ | Set-Content scripts/hero.gd')
-slow_tools=(Bash PowerShell Bash Bash PowerShell); slow_names=(heredoc here-string python-data named-heredoc named-here-string); slow_fail=""; slow_times=""
+# T56: a here-string that names director, with a command that could write there beside it, is read without its body.
+slow_cmds+=($'@\'\n# director\n'"$gd_body"$'\'@ | Set-Content scripts/hero.gd; rm old.gd')
+slow_tools=(Bash PowerShell Bash Bash PowerShell PowerShell); slow_names=(heredoc here-string python-data named-heredoc named-here-string director-here-string); slow_fail=""; slow_times=""
 for ((si = 0; si < ${#slow_cmds[@]}; si++)); do
   json_str "${slow_cmds[si]}"
   printf '{"session_id":"s","tool_name":"%s","tool_input":{"command":"%s","description":"run"}}' "${slow_tools[si]}" "$JSON_STR" > "$guard_dir/slow.json"
@@ -1750,11 +1752,12 @@ guard_report "$git_fail" "the guard hook doesn't block every whole-tree restore 
 asks="$(sed -n '/"ask": \[/,/\]/p' .claude/settings.json)"
 if printf '%s' "$asks" | grep -q 'git restore' || printf '%s' "$asks" | grep -q 'git checkout'; then
   bad "settings.json no longer asks before git restore and git checkout --" "$asks"
-elif printf '%s' "$asks" | grep -q '"Bash(git push \*)"' && printf '%s' "$asks" | grep -q '"Bash(git rebase \*)"' \
-    && printf '%s' "$asks" | grep -q '"Bash(git -c \*)"' && printf '%s' "$asks" | grep -q '"Bash(git config \*)"'; then
-  ok "settings.json asks before push, rebase, -c and config, and not before a single-file restore or checkout"
+elif printf '%s' "$asks" | grep -q 'git push' || printf '%s' "$asks" | grep -q 'git config'; then
+  bad "settings.json leaves git push and git config to the guard's ask, so a push of another branch and a read of the settings don't ask (T56)" "$asks"
+elif printf '%s' "$asks" | grep -q '"Bash(git rebase \*)"' && printf '%s' "$asks" | grep -q '"Bash(git -c \*)"'; then
+  ok "settings.json asks before rebase and -c, not before every push or config (the guard asks, T56), and not before a single-file restore or checkout"
 else
-  bad "settings.json keeps asking before push, rebase, -c and config" "$asks"
+  bad "settings.json keeps asking before rebase and -c" "$asks"
 fi
 
 # The wildcard git allow rules (`git diff *`, `git log *`, `git show *`, `git commit *`) take any
@@ -9312,6 +9315,86 @@ bash4=$(grep -nE '^[^#]*(\$\{[A-Za-z_0-9]+(\[[^]]*\])?(,,|\^\^)\}|(declare|local
   || bad "the approval hook, the watch and the file guard use no bash 4 form, no GNU-only flag and no jq, Python or Node" "$bash4"
 }
 
+l_guard_asks() {
+echo "the guard asks first"
+# The guard's "ask" (T56): a push to main, a tag, a release and git's settings; and director/ (the human's folder) stays out of
+# shell commands. The repository is on main, with a topic branch and a tag.
+local dir="$work/asks" c out bad_cases="" n=0
+mkdir -p "$dir/sub" && (cd "$dir" && git init -q -b main && git_q commit -q --allow-empty -m one && git branch topic && git tag v1) >/dev/null 2>&1
+git -C "$dir" worktree add -q "$dir-topic" topic >/dev/null 2>&1
+asks_of() { # asks_of <folder> <command> [tool]: prints ask, pass or the exit code
+  local s="${2//\\/\\\\}" o rc; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"
+  o="$(cd "$1" && printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "$s" | bash "$src/framework/.claude/hooks/guard-git.sh" 2>/dev/null)"; rc=$?
+  if [ "$rc" -ne 0 ]; then echo "exit $rc"; [ -z "$o" ] || echo "and printed $o"
+  elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; else echo pass; fi
+}
+asks_case() { # asks_case <ask|pass|exit 2> <folder> <command> [tool]
+  n=$((n + 1)); ( out="$(asks_of "$2" "$3" "${4:-Bash}")"; [ "$out" = "$1" ] || printf '%s, expected %s: %s\n' "$out" "$1" "$3" > "$work/asks-$n" ) &
+  [ $((n % 6)) -ne 0 ] || wait
+}
+for c in 'git push origin main' 'git push origin HEAD:main' 'git push origin topic:refs/heads/main' 'git push' 'git push origin' 'git push -u origin HEAD' \
+  'git push --all' 'git push --tags' 'git push origin v1' 'git push origin tag v1' 'git push origin refs/tags/v1' 'git push origin main 2>&1 | tail -2' \
+  'git status && git push origin main' 'GIT_TRACE=1 git push origin master' 'if true; then git push origin main; fi' 'bash -c "git push origin main"' \
+  'git push origin main; bash -c "echo hi"' 'git tag v2 && echo $(date)' \
+  'cd sub && git push' 'git switch main && git push' 'cd ../nowhere && git push' \
+  'git tag v2' 'git tag -a v2 -m x' 'git tag -d v1' 'git tag -f v1' 'git -C . tag v2' \
+  'gh release create v2' 'gh release delete v1 --yes' 'gh -R a/b release edit v1' 'gh.exe release create v2' 'gh api -X POST repos/a/b/releases' 'gh api repos/a/b/git/refs -f ref=refs/tags/v2' \
+  'git config user.name x' 'git config --global user.name x' 'git config --unset user.name' 'git config set user.name x' 'git config --add a.b c'; do asks_case ask "$dir" "$c"; done
+for c in 'git push origin topic' 'git push -u origin topic' 'git push origin HEAD:topic' 'git push --dry-run origin main' 'git switch -c new && git push -u origin HEAD' 'git status' \
+  'git tag' 'git tag -l' 'git tag --list "v*"' 'git tag -n' 'git tag --contains HEAD' 'gh release view v1' 'gh release list' 'gh api repos/a/b/releases' 'gh pr list' \
+  'git config user.name' 'git config --get user.name' 'git config --global --get user.name' 'git config -l' 'git config --list --show-origin' 'git config get user.name' 'git config user.name 2>/dev/null' \
+  'git commit -m "git push origin main, then git tag v2"' 'echo git push origin main' 'grep -rn "git tag" .' \
+  'bash tools/release.sh uat --dry-run' 'butler push builds/web me/game:web' 'bash tools/setup-clone.sh'; do asks_case pass "$dir" "$c"; done
+asks_case pass "$dir-topic" 'git push'
+asks_case pass "$dir" 'cd ../asks-topic && git push'
+asks_case pass "$dir" 'git -C ../asks-topic push'
+asks_case ask "$dir-topic" 'git -C ../asks push'
+for c in PowerShell Monitor; do
+  asks_case ask "$dir" 'git push origin main' "$c"
+  asks_case ask "$dir" 'git tag v2' "$c"
+  asks_case pass "$dir" 'git push origin topic' "$c"
+done
+# A block wins over an ask, in one command and across its scripts: the exit is 2 and nothing is printed.
+for c in 'git push --force origin main' 'git tag v2 && git reset --hard' 'git push origin main; bash -c "git clean -fd"' 'git config user.name x && rm -rf director'; do
+  asks_case 'exit 2' "$dir" "$c"
+done
+mkdir -p "$dir/director/art" "$dir/src"; : > "$dir/director/notes.md"
+for c in 'rm -rf director/art' 'rm director/notes.md' 'rm -rf ./director' 'rm -rf dir*' 'rm -rf ./*' 'rm -rf .' 'cd director && rm notes.md' 'cd src && rm -rf ../director' \
+  'mv director/notes.md src/' 'mv src director/' 'cp src/a director/' 'cp -t director src/a' 'echo x > director/notes.md' 'echo x >> ./director/notes.md' 'echo x>director/notes.md' 'cat src/a | tee director/b' \
+  'touch director/new' 'mkdir -p director/new' "sed -i 's/a/b/' director/notes.md" 'dd if=a of=director/b' 'find director -name "*.md" -delete' 'curl -o director/x https://example.com' \
+  'git mv director/notes.md src/' 'git checkout -- director/notes.md' 'sudo rm -r director' 'bash -c "rm -rf director/art"' "rm -rf \"$dir/director/art\"" 'git status && rm -rf director' \
+  $'bash <<\'EOF\'\nrm -rf director/art\nEOF'; do asks_case 'exit 2' "$dir" "$c"; done
+for c in 'ls director' 'cat director/notes.md' 'cp director/art/logo.png src/' 'cp -r director/art src' 'cp director/art/*.png assets/' 'grep -rn x director > src/out.txt' "sed -n 1,5p director/notes.md" 'rm src/a' 'rm -rf src' 'rm -f *.tmp' 'mv src/a .' 'cd src && rm -rf *' \
+  'echo "rm -rf director"' 'git commit -m "docs: what director/ is for > see it"' 'git add director' 'git diff director' 'rm -rf node_modules/director' 'mkdir -p src/director' 'find . -name "*.tmp" -delete' 'cat director/notes.md 2>/dev/null' 'rm -rf .godot' 'cp .godot-director/rules.md src/'; do asks_case pass "$dir" "$c"; done
+for c in 'Remove-Item -Recurse -Force director\art' 'Set-Content -Path director/x.md -Value y' 'Move-Item director/notes.md src' 'Copy-Item src/a -Destination director' '"x" | Out-File director/x.md' 'ri director/notes.md'; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+for c in 'Get-Content director/notes.md' 'Copy-Item director/art/a.png src' 'Get-ChildItem director'; do asks_case pass "$dir" "$c" PowerShell; done
+# A here-string's body nothing runs is text; what the command does with it is still read.
+asks_case 'exit 2' "$dir" $'@\'\nx\n\'@ | Set-Content director/x.gd' PowerShell
+asks_case pass "$dir" $'@\'\nrm director/notes.md\n\'@ | Set-Content src/x.md' PowerShell
+wait
+# Git Bash calls the temp folder /tmp, and $CLAUDE_PROJECT_DIR names it C:/...; both are the project's folder.
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    local tdir win
+    tdir="$(mktemp -d /tmp/gdir-t56.XXXXXX)"; win="$(cygpath -m "$tdir")"
+    mkdir -p "$tdir/director" "$tdir/src"; : > "$tdir/director/notes.md"
+    for c in 'rm director/notes.md' "rm $tdir/director/notes.md" "rm $win/director/notes.md" "echo x > $tdir/director/x" 'cd src && rm ../director/notes.md' 'rm -rf .'; do
+      CLAUDE_PROJECT_DIR="$win" asks_case 'exit 2' "$win" "$c"
+    done
+    for c in 'rm src/a' "rm $tdir/src/a" 'cat director/notes.md' 'cp director/notes.md src/'; do CLAUDE_PROJECT_DIR="$win" asks_case pass "$win" "$c"; done
+    CLAUDE_PROJECT_DIR="$tdir" asks_case 'exit 2' "$win" "rm $win/director/notes.md"
+    CLAUDE_PROJECT_DIR="/$(printf '%s' "${win%%:*}" | tr 'A-Z' 'a-z')${win#*:}" asks_case 'exit 2' "$win" 'rm director/notes.md'
+    wait
+    rm -rf "$tdir" ;;
+  *) echo "  skip  director/ in Windows' temp folder, which Git Bash also calls /tmp" ;;
+esac
+bad_cases="$(cat "$work"/asks-[0-9]* 2>/dev/null)"
+[ -z "$bad_cases" ] && ok "the guard asks before a push to main, a tag, a release and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($n cases)" \
+  || bad "the guard asks before a push to main, a tag, a release and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/" "$bad_cases"
+out="$(cd "$dir" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2"}}' | bash "$src/framework/.claude/hooks/guard-git.sh")"
+expect_output "it names each reason in one answer" '^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[^"]*push to main; create, move or delete the tag v2\."\}\}$' "$out"
+}
+
 # --- the run ------------------------------------------------------------------------------------
 # The guard's time on a long file body is measured first, with nothing else of ours running. Then the
 # lanes start, the lanes that need no game first and then the longest of the rest; a lane that needs a
@@ -9342,6 +9425,7 @@ lane_start approvals-d         l_approvals_d
 lane_start installer-b         l_installer_b
 lane_start guard               l_guard               base
 lane_start guard2              l_guard2              base
+lane_start guard-asks          l_guard_asks
 lane_start guard-records       l_guard_records       base
 if [ -n "$godot" ]; then
   lane_start setup               l_setup               base
@@ -9378,7 +9462,7 @@ if [ -n "$godot" ]; then
   lane_start playlog             l_playlog             warm
 fi
 
-lanes_print framework installer-a installer-b installer-c guard guard-records guard2 records-a records-b records-c records-d records-e \
+lanes_print framework installer-a installer-b installer-c guard guard-records guard2 guard-asks records-a records-b records-c records-d records-e \
   approvals-a approvals-b approvals-c approvals-d stop-hook-session release-check orphan-report
 if [ -z "$godot" ]; then
   echo "check and hooks: skipped (pass the path to Godot 4.5+ to test them)"

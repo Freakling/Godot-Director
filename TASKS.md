@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T56 · B8 · R1
+**Next IDs:** T57 · B8 · R1
 
 ## Queue
+
+### T56 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, framework/.godot-director/rules.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: a push to main, a tag, a GitHub release and a change of git's settings each ask the director first, and reading them or pushing another branch doesn't (test) · a shell command that writes, moves or deletes in `director/` is blocked, also for a project in Windows' temp folder, and reading there passes (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T367
 
 ### T55 · `proposed` items, and the procedures write records through the approved summary · done · M · agent
 - Touches: framework/.godot-director/rules.md, framework/.godot-director/tasks.md, framework/.godot-director/procedures/, framework/.claude/agents/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md

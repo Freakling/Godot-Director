@@ -174,7 +174,9 @@ your-game/
 ├── .claude/skills/             /next-task and the rest: each points to its procedure
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check before a turn ends, for a session that changed code;
-│                               blocks risky git commands; says at session start when the
+│                               blocks risky git commands, asks before a push to main, a tag,
+│                               a release and a change of git's settings, and keeps commands from
+│                               writing in director/; says at session start when the
 │                               project is behind the latest release, and lists the processes
 │                               an ended session left behind
 └── .claude/settings.json       permissions, hooks, timeouts
@@ -193,7 +195,7 @@ The full rules are in `.godot-director/rules.md`, and the assistant reads them e
 - **User stories, if you want them.** Onboarding asks once, and recommends neither: they tell the AI why each thing is built and keep it aligned with your design, and some developers prefer the GDD alone. With them on, `design/user-stories.md` holds one line per thing a player does and why ("As a player I ..., so ..."), under the GDD's pillars and systems, every feature item names the stories it serves, and you confirm them in design sessions, playtests, function checks and every 10 built items. With them off, nothing about them appears or asks.
 - **A dev menu, if you want one.** Onboarding asks, and recommends F12 in debug builds. A tab per system shows its `debug_*` actions and the values only code can see (`debug_inspect()`), plus the play log's tail, so an assistant can look inside the game. You choose how it is enabled: in game (the key, debug builds), a setting (`debug/dev_menu`), a command-line flag (`-- --dev-menu`), or none.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded git:** in Claude Code, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line. It's a strong safety net, not a guarantee.
+- **Guarded git:** in Claude Code, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release and a change of git's settings. It also refuses commands that write, move or delete in `director/`. It's a strong safety net, not a guarantee.
 
 ### Context and token use
 
