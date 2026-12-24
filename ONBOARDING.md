@@ -19,10 +19,10 @@ The human makes every design and ownership decision; you gather, propose and wri
    - **migrate from 1.x:** `.promptx/personas/` or `playtesting/FUNCTION_CHECK.md` exists. An `AGENTS.md` alone isn't proof, since many projects have one.
    - **existing game:** `project.godot` and scripts, without Godot Director.
    - **fresh start:** no `project.godot`, or an empty project.
-6. **Assistant adapters.** For a first install, ask which assistants will work on the game. The answer is `claude`, the default, or `none` if only using other assistants; the core works through `AGENTS.md`. An upgrade keeps the earlier choice.
+6. **Assistant adapters.** Run `bash "$GDIR/install.sh" --detect .`, which says for Claude Code and OpenClaw whether it finds each on this machine and why; you count too, as the assistant you are. OpenClaw may run as another user of the machine, where the script can't see it. Tell the human what was found and let them confirm which assistants will work on the game: `claude`, `openclaw`, both, or `none` for only other assistants, which work through `AGENTS.md`. An upgrade keeps the earlier choice; offer an assistant it finds that isn't in it.
 
 ## 2. Install the files
-Run `bash "$GDIR/install.sh" --tools <claude|none> .` for a first install. For an upgrade, run `bash "$GDIR/install.sh" .` without `--tools`. Then read its report.
+Run `bash "$GDIR/install.sh" --tools <claude|openclaw|claude,openclaw|none> .` for a first install. For an upgrade, run `bash "$GDIR/install.sh" .` without `--tools`, or with it, naming every assistant, when the human adds one. Then read its report.
 - **`CONFLICTS`** (`<file>.gdir-new`) mean the project already had its own version of a framework file:
   - `.claude/settings.json`: merge it, keeping the project's permissions, hooks and env and adding Godot Director's.
   - Files left over from 1.x (migrate mode): take the new version.
@@ -48,8 +48,9 @@ Run `bash "$GDIR/install.sh" --tools <claude|none> .` for a first install. For a
   2. If full, carry out steps 4-8.
   3. Run step 3 only if `bash tools/check.sh` exits 3 (fast) or run it again now (full).
   4. **Screens.** Run `bash tools/ui_capture.sh --missing` (the Screens checks of `.godot-director/procedures/align.md`) and tell the human which screens the catalog doesn't cover yet. It lists them; it never fails the upgrade. Offer to add the entries now or leave them for the next item that touches a screen. An upgrade keeps the game's own `AGENTS.md` and `tools/check.cfg`, and the installer writes a new `tools/ui_capture.cfg` with the layout lint in the check off (`check_in_check=false`, `enforce=[]`); tell the human they can turn it on a screen at a time, in `enforce`, once the screen's capture is lint-clean.
-  5. Summarise what changed, using the CHANGELOG and `git diff --stat`.
-  6. Go to step 9.
+  5. With `openclaw` among the assistants, do section 10 after the commit: an upgrade changes the plugin too.
+  6. Summarise what changed, using the CHANGELOG and `git diff --stat`.
+  7. Go to step 9.
 
 ## 3. Godot for this clone
 Run `bash tools/setup-clone.sh --skip-hook`, adding the Godot path if the human gave one. It finds Godot 4.5+ and saves the path in `tools/godot_bin.local`, which is gitignored and never committed. If it exits 3, ask the human where Godot is and rerun it with the path. On Windows, prefer the `*_console.exe` build.
@@ -212,7 +213,7 @@ If they want it:
 
 ### Workflow defaults
 - Commits: the agent proposes and the human approves. Pushes happen when the human asks, or never if there's no remote.
-- Model sizing (Claude Code only): **ask the human, and recommend on.** When on, each item size maps to a specific model. Present the default mapping and ask whether any size should differ. Write the agreed mapping into AGENTS.md › Project rules in this exact format (run `/refresh-model-sizing` to update it later when models change):
+- Model sizing (Claude Code; OpenClaw's models are chosen in section 10): **ask the human, and recommend on.** When on, each item size maps to a specific model. Present the default mapping and ask whether any size should differ. Write the agreed mapping into AGENTS.md › Project rules in this exact format (run `/refresh-model-sizing` to update it later when models change):
   ```
   Model sizing: on
   - XS: claude-haiku-4-5-20251001
@@ -261,3 +262,18 @@ If the loops aren't decided yet, leave the placeholders, and add an agent item "
    - with the Claude adapter: to restart Claude Code, because skills, hooks and permissions load when a session starts;
    - to open the project in the Godot editor once, and commit the `.uid` and `.import` files it creates;
    - that every new clone needs `bash tools/setup-clone.sh`.
+10. With `openclaw` among the assistants, go on to section 10. Onboarding isn't done before the doctor passes.
+
+## 10. OpenClaw (only when it is one of the assistants)
+
+OpenClaw needs a plugin and four agents in its own config, outside the game: the agent the human talks to and the builder, reviewer and researcher it starts. That config belongs to the human. Everything here runs as the user OpenClaw runs as; when that is another user than yours, the human runs the commands there and tells you what they printed. Once the plugin runs, it refuses an OpenClaw session some of these commands: the human runs what you're refused.
+
+1. **Name the agent.** Propose a short id, such as the game's name, and let the human choose. An agent that already works in this game keeps its id.
+2. **Print or apply.** Run `node .openclaw/setup.mjs --agent <id>`. It changes nothing in OpenClaw: it prints the config change and the commands. Show both, say what they do (they install the Godot Director plugin, let it read the messages to these agents so that it sees a typed approval, and add or update these four agents only), and ask the human which they want:
+   - **Print:** they run the commands themselves.
+   - **Apply:** you run `node .openclaw/setup.mjs --agent <id> --apply`. Only after their answer.
+3. **Restart.** The human runs `openclaw gateway restart`: it stops what their other agents are doing, so never run it for them.
+4. **Models.** Ask which OpenClaw models build here. Each needs a context window of 64K tokens or more, set in the model's server and in OpenClaw's `contextWindow` for it: with 32K, the rules and the procedures alone fill it. Then write the Model sizing for OpenClaw block (`.godot-director/procedures/refresh-model-sizing.md`). Commit it with the human's approval.
+5. **Test the models and the setup.** Run `node .openclaw/doctor.mjs --models`. It runs each model through five short scenarios, which takes a while with a local model and costs tokens with a paid one: say so first. A model that doesn't pass can read and answer, not build. The human can choose another, or let it build anyway with `node .openclaw/doctor.mjs --build-anyway <model>`, which they run themselves; say what the test found it misses.
+6. **First session.** Tell the human how to approve a summary there: they type an approval word, alone or with the id ("Approve S7"), in OpenClaw's own chat; a chat app may add text around it, and they then run `bash tools/records.sh approve <id>` in a terminal. Ask them to send the agent a message, such as "What's next?", and run `node .openclaw/doctor.mjs` again. It now also sees that the guards were active in that session, that the git identity is unchanged and that the session left nothing behind.
+7. **Done** when the doctor ends with "All good". Fix what it names until it does, and tell the human about each `WARN`.

@@ -864,6 +864,21 @@ for size in XS S M L XL; do
 done
 [ -z "$mismatch" ] && ok "ONBOARDING.md model IDs match refresh-model-sizing.md" \
   || bad "ONBOARDING.md model IDs don't match refresh-model-sizing.md (sizes:$mismatch)"
+# One onboarding for both assistants: it detects and confirms them, each OpenClaw command it names is one the
+# installed scripts take, it ends on the doctor, and the README says what's supported and how to approve there.
+wired=""
+for _t in 'install.sh" --detect .' '--tools <claude|openclaw|claude,openclaw|none>' 'let them confirm which assistants' \
+    'node .openclaw/setup.mjs --agent <id> --apply' 'openclaw gateway restart' 'node .openclaw/doctor.mjs --models' \
+    'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
+  grep -qF -- "$_t" "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md($_t)"
+done
+grep -qF "options([\"agent\", \"openclaw\"], [\"apply\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
+grep -qF '"build-anyway", "openclaw"], ["models",' "$src/framework/.openclaw/doctor.mjs" && grep -qF 'All good' "$src/framework/.openclaw/doctor.mjs" || wired="$wired doctor.mjs(options)"
+for _t in 'Built and tested on Claude Code, and on OpenClaw on Windows' '.openclaw/plugin/' '.agents/skills/' '### With OpenClaw' 'Approve S7'; do
+  grep -qF -- "$_t" "$src/README.md" || wired="$wired README.md($_t)"
+done
+[ -z "$wired" ] && ok "onboarding detects and confirms the assistants and ends on the doctor, and the README presents OpenClaw" \
+  || bad "onboarding and the README for both assistants:$wired"
 # User stories, which onboarding turns on or off: the template (framework-owned, so a game with them
 # off never gets the file) and the example's own file have the header line, the sections and rows in
 # the story format; the item format carries Stories:; the check.cfg seed has the cadence; the rules,

@@ -21,4 +21,4 @@ This skill only installs Godot Director. The workflow itself is committed into t
      dir="$(mktemp -d)" && git -c advice.detachedHead=false clone -q --depth 1 --branch v4.10.4 https://github.com/Freakling/Godot-Director.git "$dir/Godot-Director" && echo "$dir/Godot-Director"
      ```
      `$GDIR` is the folder it prints. If the clone fails (no network, no git), tell the human and stop. Each version of this skill clones its own release, so an upgrade is installing the skill again (`npx skills add Freakling/Godot-Director`) and running it.
-2. **Read `$GDIR/ONBOARDING.md` and follow it** for the project in the current working directory, with `$GDIR` set to that folder. When onboarding is done, delete a temporary clone.
+2. **Read `$GDIR/ONBOARDING.md` and follow it** for the project in the current working directory, with `$GDIR` set to that folder. Onboarding asks which assistants work on the game (Claude Code, OpenClaw or both) and sets each up. When it is done, delete a temporary clone.
