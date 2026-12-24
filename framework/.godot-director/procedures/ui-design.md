@@ -48,7 +48,7 @@ Requests:
    | `no-default-focus` | A screen or dialog with focusable elements and nothing focused when it opens |
    | `hard-coded-position` | A pixel position saved on a Container's child, which the Container overrides (a warning) |
 
-   Lint findings never change the exit code. A finding that is a real bug becomes a `B` item once the human agrees (at once inside a `/next-task` run).
+   Lint findings never change the exit code. A finding that is a real bug becomes a `B` item once the human agrees (at once inside a `/next-task` run), with the status `rules.md` › Doing the work (the bugs rule) gives it.
 
 4. Tell the human, in these words: "Nothing to install. Open excalidraw.com in Chrome, Edge or another browser: no account is needed, and Excalidraw+ isn't. Open `design/ui/captures/<id>.starter.excalidraw` from the menu's Open, or drag it onto the page, and draw over the screenshot. To save, use Save to… (Ctrl+S saves over the file you opened), and save it as `director/ui/<id>.excalidraw`: Chrome and Edge let you pick that folder; other browsers save to Downloads, so move the file there and rename it. Your drawing stays on this computer unless you use Live collaboration or a shareable link. Tell me when it's saved." Point at `design/ui/README.md` the first time. You never write in `director/`: if `director/ui/` doesn't exist, ask the human to create it, with an empty `director/.gdignore` beside it so the editor doesn't import their exported PNGs.
 
@@ -72,7 +72,7 @@ A new project starts with `check_in_check=true` and `enforce=["*"]`. An upgrade 
 
    Include what the drawing leaves ambiguous, every `unparsed` entry, and anything it conflicts with: recorded rules, project rules (input support for every action), other screens' specs (Back in the same place).
 4. **Confirm the reading** ("Is this what you drew?"). Then, for each open point, offer 2-4 options with a recommendation, as `design.md` › For each question does. Typical open points: what a box does at another aspect ratio, what happens when a list is empty or overflows, the keyboard and controller focus order, which element has default focus, the keys for new actions. Hold the answers in the conversation.
-5. **Record in one change**, once the human has settled the points. Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options. The summary lists the spec, the decision lines, the open questions and the item, and the GDD text when the drawing changed what the screen does. Then write:
+5. **Record in one change**, once the human has settled the points. Write nothing until the human approves a summary of all of it, registered, shown and approved as `design.md` › Summary and approval says (the decision lines, the GDD, the open questions and the `todo` item are protected; the screen spec is free); a chat message or an "Other" answer before then re-opens the options. The summary lists the spec, the decision lines, the open questions and the item, and the GDD text when the drawing changed what the screen does. Then write:
    - `design/ui/<id>.md` (the template below), replacing superseded content.
    - `design/decisions.md`: one line per real decision, in its format, with `from: drawing director/ui/<id>.excalidraw`.
    - The GDD only when the drawing changed what the screen does (a new action, a removed feature); layout lives in the spec. A point left undecided becomes an open question (`Q<n>`, bump `Next`), and the spec's Open section names it.
@@ -94,7 +94,7 @@ A new project starts with `check_in_check=true` and `enforce=["*"]`. An upgrade 
    It also lists the elements with a unique name that the spec does not, the lint findings in the screen's other states and sizes, and a drawn box whose element has since moved away from it (with both rectangles; this needs `<id>.drawing.json`).
 3. Compare the focus order with the spec's Navigation section: the table shows that an element is reachable, and `.elements.json` gives each element's `focus_order`. Check it against the order the spec writes down.
 4. With a drawing processed, `design/ui/captures/<id>[.<state>].compare@<W>x<H>.png` is written for every captured size: the screenshot the drawing was made over on the left, the new capture on the right with the drawing's boxes outlined, labelled `b1`, `b2` ... as in `<id>.drawing.json` and coloured by intent (green new, blue keep, red remove, orange unsure, dark default). Look at it if you can; the table says the same in text.
-5. Report the deviations as a short table (element, expected, found, verdict). Fix the in-scope ones in the same item, and file the rest as `B` items once the human agrees (at once inside a `/next-task` run). A build item reports it as its `Screen:` line.
+5. Report the deviations as a short table (element, expected, found, verdict). Fix the in-scope ones in the same item, and file the rest as `B` items once the human agrees (at once inside a `/next-task` run), as a lint finding is (capture, step 3). A build item reports it as its `Screen:` line.
 
 `tools/ui_overlay.gd -- compare design/ui/captures/<id>@<W>x<H>` redraws one compare image without a capture.
 

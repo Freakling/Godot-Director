@@ -184,7 +184,7 @@ Machine-local and gitignored: `tools/godot_bin.local` (the path to your Godot) a
 ### The rules, briefly
 The full rules are in `.godot-director/rules.md`, and the assistant reads them every session.
 - **You decide design.** The assistant offers options and a recommendation. It never picks balance numbers (new values are marked `## PLACEHOLDER`), and never answers an open question itself.
-- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows every file, line, item and story it will write; a message that changes the scope re-opens the options, and only a yes to the summary as shown approves it.
+- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows you the lines it will write, with an id, and you answer with an approval word; a message that changes the scope re-opens the options. The approval is tied to those lines, and the commit refuses record lines no approval covers. What the assistant files by itself is `proposed`, and nothing builds it until you approve it.
 - **Areas you own are never generated.** Onboarding asks who owns art, audio, scenes, tunables and text. Human-owned areas get a documented placeholder policy instead of generated content. `director/` is an optional protected workspace; the AI reads it for context but never creates, modifies or deletes anything inside it.
 - **Each fact lives in one place,** and is updated in the same change that makes it untrue.
 - **Rules live in systems, not screens.** They sit in plain classes that tests can build directly. Saves are JSON in `user://`, never Resources, which can run scripts when loaded.

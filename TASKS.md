@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T55 · B8 · R1
+**Next IDs:** T56 · B8 · R1
 
 ## Queue
+
+### T55 · `proposed` items, and the procedures write records through the approved summary · done · M · agent
+- Touches: framework/.godot-director/rules.md, framework/.godot-director/tasks.md, framework/.godot-director/procedures/, framework/.claude/agents/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an item the assistant files by itself is `proposed` and no procedure picks it, with the bugs rule and its setting (check) · every procedure that writes records from a conversation registers a summary, shows its lines and waits for the approval (check) · the CHANGELOG has the upgrade steps and the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T366
 
 ### T54 · A commit gate for records and the director's approval · done · L · agent
 - Touches: framework/tools/records.sh (new), framework/.githooks/pre-commit, framework/.githooks/commit-msg (new), framework/.claude/hooks/record-approval.sh (new), framework/.claude/hooks/record-watch.sh (new), framework/.claude/hooks/record-paths.sh (new), framework/.claude/hooks/guard-protected.sh, framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, framework/tools/setup-clone.sh, project/tools/check.cfg, examples/market-day/.gitignore, examples/market-day/tools/check.cfg, install.sh, selftest.sh, README.md, ONBOARDING.md, CHANGELOG.md, TASKS.md

@@ -1039,7 +1039,7 @@ wired=""
 _ap_ptr='Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options.'
 _ap_rules="$proc/rules.md"
 _ap_dm="$proc/procedures/design.md"
-_ap_bullet='- **Nothing is written without the human'"'"'s explicit approval.** While a session runs, the answers stay in the conversation. A chat message or an "Other" answer during a session is a scope change or a modification, not an answer to record: it re-opens the options it touches, and the session reassesses, then restarts or continues. Once everything is chosen, show a summary of every file, line, item and story to be written (`design.md` › Summary and approval), and write and commit all of it in one change only after the human approves the summary.'
+_ap_bullet='- **Nothing is written without the human'"'"'s explicit approval.** While a session runs, the answers stay in the conversation. A chat message or an "Other" answer during a session is a scope change or a modification, not an answer to record: it re-opens the options it touches, and the session reassesses, then restarts or continues. Once everything is chosen, show a summary of every file, line, item and story to be written (`design.md` › Summary and approval), and write and commit all of it in one change only after the human approves the summary. The summary is registered with `bash tools/records.sh summary`, only an approval the tool recorded counts, and the commit refuses record lines no approval covers; `design.md` › Summary and approval has the steps.'
 _ap_call="$(grep -n '^- A design call is a mechanic' "$_ap_rules" | cut -d: -f1)"
 _ap_rule="$(grep -nxF -- "$_ap_bullet" "$_ap_rules" | cut -d: -f1)"
 [ -n "$_ap_call" ] && [ -n "$_ap_rule" ] && [ "$_ap_rule" -eq $((_ap_call + 1)) ] \
@@ -1051,19 +1051,21 @@ _ap_rec="$(grep -n '^## Record each decision in one change$' "$_ap_dm" | cut -d:
   || wired="$wired design.md(Summary and approval between For each question and Record)"
 grep -qF 'Hold the answer in the conversation: nothing is recorded yet, and an answered part is not recorded by itself.' "$_ap_dm" \
   && ! grep -qF 'record only that part' "$_ap_dm" || wired="$wired design.md(the wait holds the answers)"
-grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary, or tell me what to change?' "$_ap_dm" \
-  && grep -qF 'Only a yes to the summary as shown approves it.' "$_ap_dm" && grep -qF 'the research notes and `R<n>` items.' "$_ap_dm" \
+grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary (S<n>), or tell me what to change?' "$_ap_dm" \
+  && grep -qF 'An earlier summary is not approved by a later word.' "$_ap_dm" && grep -qF 'the research notes and `R<n>` items.' "$_ap_dm" \
   || wired="$wired design.md(the summary and its list)"
-grep -qF 'Write everything the approved summary lists and commit it as one change, `docs: <summary>`' "$_ap_dm" \
+grep -qF 'Write everything the approved summary lists, stage it, and commit it at once as one change, `docs: <summary>`' "$_ap_dm" \
   && grep -qF 'The approval of the summary is the approval to commit (`rules.md` › Git).' "$_ap_dm" || wired="$wired design.md(Finish)"
-[ "$(grep -cF -- "$_ap_ptr" "$_ap_dm")" -ge 4 ] || wired="$wired design.md(pointers: turning user stories on and off, the validation, the harvest)"
+_ap_ptr2='Write nothing until the human approves a summary of all of it, registered, shown and approved as'
+[ "$(grep -cF -- "$_ap_ptr2" "$_ap_dm")" -ge 4 ] || wired="$wired design.md(pointers: turning user stories on and off, the validation, the harvest)"
 grep -qF 'The switch is set only after the approval' "$_ap_dm" && grep -qF 'and with it the stories file, the GDD link and the items' "$_ap_dm" \
   && grep -qF 'The summary lists the `User stories: off` line' "$_ap_dm" || wired="$wired design.md(the stories switch is in the summary)"
 grep -qF "the procedure's summary lists them" "$_ap_dm" || wired="$wired design.md(the Still right? ticks go into a summary)"
-for _ap_f in research next-task ui-design playtest function-check align export release; do
-  grep -qF -- "$_ap_ptr" "$proc/procedures/$_ap_f.md" || wired="$wired $_ap_f.md(pointer)"
+for _ap_f in research ui-design playtest function-check align export release; do
+  grep -qF -- "$_ap_ptr2" "$proc/procedures/$_ap_f.md" || wired="$wired $_ap_f.md(pointer)"
 done
-[ "$(grep -cF -- "$_ap_ptr" "$proc/procedures/drift-reset.md")" -ge 2 ] || wired="$wired drift-reset.md(pointers in the reset and the postmortem)"
+grep -qF -- "$_ap_ptr" "$proc/procedures/next-task.md" || wired="$wired next-task.md(pointer)"
+[ "$(grep -cF -- "$_ap_ptr2" "$proc/procedures/drift-reset.md")" -ge 2 ] || wired="$wired drift-reset.md(pointers in the reset and the postmortem)"
 grep -qF -- "$_ap_ptr" "$src/ONBOARDING.md" && grep -q '^### Summary and approval$' "$src/ONBOARDING.md" \
   && grep -qF 'the records below are drafts, until the human approves the summary at the end of this section' "$src/ONBOARDING.md" \
   && grep -qF 'List the mechanical fixes it finds, and write them after the human approves them' "$src/ONBOARDING.md" \
@@ -1099,6 +1101,64 @@ grep -qF '**Nothing is written until you approve a summary of it.**' "$src/READM
 grep -q '^- \*\*Nothing is written until the director approves a summary of it\.\*\*' "$src/CHANGELOG.md" || wired="$wired CHANGELOG.md"
 [ -z "$wired" ] && ok "nothing is written until the human approves a summary: the rule, design.md's Summary and approval, and the pointer in each procedure that records from a conversation" \
   || bad "the approval of a summary isn't wired into:$wired"
+
+# Proposed items and the records rules (Director-Driven-Development T366): the status exists, nothing picks it, the bugs
+# rule and the message rules are in rules.md once, and the check.cfg seed and onboarding carry [records] bugs.
+wired=""
+grep -q '^- \*\*Status\.\*\* `proposed`, `todo`, `in-progress YYYY-MM-DD`' "$proc/tasks.md" && grep -q 'an item that depends on it waits' "$proc/tasks.md" || wired="$wired tasks.md"
+grep -q '^- \*\*The bugs rule\.\*\*' "$proc/rules.md" && grep -q '`\[records\] bugs`' "$proc/rules.md" \
+  && grep -q '^- \*\*A message is not an approval\.\*\*' "$proc/rules.md" && grep -q 'left unanswered is no answer' "$proc/rules.md" \
+  && grep -q 'Neither ever authorises writing a decision' "$proc/rules.md" && grep -q 'An item you file yourself is `proposed`' "$proc/rules.md" || wired="$wired rules.md"
+[ "$(grep -c 'The bugs rule\.' "$proc/rules.md")" -eq 1 ] || wired="$wired rules.md(bugs rule more than once)"
+grep -q 'A `proposed` item is never a candidate' "$proc/procedures/next-task.md" && grep -q 'filed `proposed`' "$proc/procedures/next-task.md" \
+  && grep -q 'every `proposed` item the run filed' "$proc/procedures/next-task.md" || wired="$wired next-task.md"
+grep -q 'rules\.md` › The human decides' "$proc/procedures/design.md" && grep -q 'a `proposed` item becomes `todo`' "$proc/procedures/design.md" || wired="$wired design.md"
+grep -q 'as `proposed`' "$proc/procedures/review.md" || wired="$wired review.md"
+grep -q '`proposed`' "$proc/procedures/research.md" || wired="$wired research.md"
+for _p in autoplay ui-design playtest function-check; do
+  grep -q 'the bugs rule' "$proc/procedures/$_p.md" || wired="$wired $_p.md(the bugs rule)"
+done
+grep -q '`\[records\] bugs`' "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md"
+[ -z "$wired" ] && ok "the proposed status, the bugs rule, the message rules and the [records] bugs setting are wired into the rules, the procedures and onboarding" \
+  || bad "the proposed status and the records rules aren't wired into:$wired"
+
+# The procedures write records through the approved summary (Director-Driven-Development T366): design.md holds the
+# steps once (register, show word for word with the id, only a recorded approval, commit after it), the other
+# procedures point there, none still asks for a yes to an unregistered summary, next-task.md commits a decision's
+# records before the rebuild and takes the final report from records.sh report, build.md and the agents say a subagent
+# reports record text and never writes it, and the changelog keeps the upgrade points.
+wired=""
+_dd="$proc/procedures/design.md"
+grep -q '^2\. \*\*Register it\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh summary <file>' "$_dd" \
+  && grep -q '^3\. \*\*Show it\.\*\*' "$_dd" && grep -qF 'word for word, with the id' "$_dd" \
+  && grep -q '^4\. \*\*Only a recorded approval counts\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh approve <id>' "$_dd" \
+  && grep -qF 'Write these only after the approval is recorded' "$_dd" && grep -qF 'bash tools/records.sh trailer' "$_dd" \
+  && grep -qF 'Never change a summary to match what was written' "$_dd" || wired="$wired design.md"
+for _p in export release; do
+  grep -qF 'Approve this summary' "$proc/procedures/$_p.md" && wired="$wired $_p.md(asks without registering)"
+done
+for _p in align research drift-reset export release playtest function-check ui-design; do
+  grep -qF -- "$_ap_ptr" "$proc/procedures/$_p.md" && wired="$wired $_p.md(an unregistered pointer)"
+done
+grep -qF 'commit its records at once, as their own commit, before the rebuild' "$proc/procedures/next-task.md" \
+  && grep -qF 'bash tools/records.sh report <the commit the run started from>' "$proc/procedures/next-task.md" || wired="$wired next-task.md"
+grep -qF 'bash tools/records.sh summary' "$proc/rules.md" && grep -qF 'only an approval the tool recorded counts' "$proc/rules.md" \
+  && grep -qF 'carries the `Approved:` line' "$proc/rules.md" || wired="$wired rules.md"
+grep -qF 'report record text and never write it' "$proc/procedures/build.md" || wired="$wired build.md"
+grep -qF 'report record text and never write it' "$proc/rules.md" || wired="$wired rules.md(who records)"
+for _a in builder reviewer researcher; do
+  grep -qF 'ile guard refuses a subagent' "$src/framework/.claude/agents/$_a.md" && grep -qF 'is never approved' "$src/framework/.claude/agents/$_a.md" \
+    && grep -q 'record text' "$src/framework/.claude/agents/$_a.md" || wired="$wired agents/$_a.md"
+done
+grep -q 'the commit refuses record lines no approval covers' "$src/README.md" || wired="$wired README.md"
+grep -qF '`[approval] words`' "$src/ONBOARDING.md" && grep -qF 'needs no registered summary' "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md"
+# The changelog section that holds this change, whether it is still Unreleased or already a release.
+_unrel="$(awk '/^## /{ if (hit) exit; sec = "" } { sec = sec $0 "\n" } /The procedures write records through the approved summary/{ hit = 1 } END { if (hit) printf "%s", sec }' "$src/CHANGELOG.md")"
+for _pt in '.claude/settings.json.gdir-new' 'bash tools/setup-clone.sh' '`[approval]`' "Lines already committed aren't judged"; do
+  case "$_unrel" in *"$_pt"*) ;; *) wired="$wired CHANGELOG.md($_pt)" ;; esac
+done
+[ -z "$wired" ] && ok "the procedures write records through the approved summary, and the agents, the docs and the changelog say so" \
+  || bad "the approved summary isn't wired into:$wired"
 
 }
 
