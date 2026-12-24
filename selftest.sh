@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Godot Director self-test. It installs the framework into temporary copies of examples/market-day
 # and tests the installer, the project check, the per-clone setup, the Claude Code hooks and the
-# pre-commit hook. Run it after every change to the framework.
+# pre-commit hook. Run it after every change to the framework. The OpenClaw plugin's tests need Node, and are
+# skipped with a note without it.
 #
 #   bash selftest.sh [path to Godot 4.5+]      (or set GODOT_BIN)
 #
@@ -851,7 +852,7 @@ for file in $(cd "$src" && grep -rIli --exclude-dir=.git --exclude-dir=.godot -e
 done
 [ -z "$leftovers" ] && ok "the old name is left only in the changelog and the 2.x migration" \
   || bad "the old name (claude4godot, c4g) is still in:$leftovers"
-out="$(cd "$src" && git grep -P '[\x{2013}\x{2014}]' -- '*.md' '*.sh' '*.gd' '*.cfg' '*.json' '*.txt' 2>/dev/null)"
+out="$(cd "$src" && git grep -P '[\x{2013}\x{2014}]' -- '*.md' '*.sh' '*.gd' '*.cfg' '*.json' '*.js' '*.mjs' '*.txt' 2>/dev/null)"
 [ -z "$out" ] && ok "no en or em dashes in tracked text files" \
   || bad "en or em dashes found" "$out"
 mismatch=""
@@ -1420,7 +1421,7 @@ l_installer_c() {
 cd "$work" || exit 1
 core_only="$work/core-only"; new_repo "$core_only"
 out="$(bash "$src/install.sh" --tools none "$core_only" 2>&1)"
-if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.godot-director/rules.md" ]; then
+if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ ! -e "$core_only/.agents" ] && [ ! -e "$core_only/.openclaw" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.godot-director/rules.md" ]; then
   ok "--tools none installs the tool-neutral core only"
 else
   bad "--tools none installs the tool-neutral core only" "$out"
@@ -1581,6 +1582,79 @@ out="$(bash "$src/install.sh" . 2>&1)"; status=$?
 expect_status "reinstalls in a CRLF clone" 0 "$status" "$out"
 expect_output "reports that clone as reinstalled" "reinstalled" "$out"
 expect_no_output "CRLF line endings don't count as local edits" "CONFLICT|kept your changes" "$out"
+}
+
+l_openclaw() {
+cd "$work" || exit 1
+echo "OpenClaw"
+# --detect says which assistants it finds, and installs nothing.
+mkdir -p "$work/detect-app" "$work/detect-home/.openclaw" "$work/detect-bin"; git -C "$work/detect-app" init -q
+printf '#!/bin/sh\n' > "$work/detect-bin/claude"; chmod +x "$work/detect-bin/claude"
+out="$(HOME="$work/detect-home" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="$work/detect-bin:/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"; expect_status "the installer detects assistants" 0 $? "$out"
+expect_output "it finds Claude Code by its program" "^claude: yes [(]claude is installed[)]$" "$out"
+expect_output "and OpenClaw by its folder" "^openclaw: yes [(].*/.openclaw exists[)]$" "$out"
+[ "$(ls -A "$work/detect-app")" = .git ] && ok "and installs nothing" || bad "and installs nothing" "$(ls -A "$work/detect-app")"
+out="$(HOME="$work" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"
+expect_output "it says when an assistant isn't there" "^openclaw: no$" "$out"
+# --tools picks the assistant adapters. OpenClaw's skills are copies of the Claude ones, made by the installer.
+tools_game="$work/tools-both"; new_repo "$tools_game"
+out="$(bash "$src/install.sh" --tools claude,openclaw "$tools_game" 2>&1)"; expect_status "installs for Claude Code and OpenClaw" 0 $? "$out"
+[ -f "$tools_game/.claude/settings.json" ] && [ -f "$tools_game/CLAUDE.md" ] && diff -r "$src/framework/.claude/skills" "$tools_game/.agents/skills" >/dev/null \
+  && ok "both adapters are there, and .agents/skills is the same as the Claude skills" \
+  || bad "both adapters are there, and .agents/skills is the same as the Claude skills" "$out$nl$(diff -r "$src/framework/.claude/skills" "$tools_game/.agents/skills" 2>&1)"
+[ ! -e "$src/framework/.agents/skills" ] && ok "the framework keeps one copy of the skills" \
+  || bad "the framework keeps one copy of the skills" "framework/.agents/skills exists: the installer makes it from framework/.claude/skills"
+grep -q "$(printf '\t').agents/skills/next-task/SKILL.md$" "$tools_game/.godot-director/manifest" && grep -qxF '# tools claude openclaw' "$tools_game/.godot-director/manifest" \
+  && grep -qxF '/.agents/skills/** text eol=lf' "$tools_game/.gitattributes" \
+  && ok "the manifest records the skills and the choice, and .gitattributes covers them" || bad "the manifest records the skills and the choice, and .gitattributes covers them" "$(head -n 4 "$tools_game/.godot-director/manifest")"
+printf 'my own line\n' >> "$tools_game/.agents/skills/prune/SKILL.md"
+rm "$tools_game/.agents/skills/align/SKILL.md"
+out="$(bash "$src/install.sh" "$tools_game" 2>&1)"; expect_status "an upgrade without --tools runs" 0 $? "$out"
+expect_output "it keeps the earlier choice, and puts back only the missing skill" "1 new, 0 updated" "$out"
+grep -q 'my own line' "$tools_game/.agents/skills/prune/SKILL.md" && cmp -s "$src/framework/.claude/skills/align/SKILL.md" "$tools_game/.agents/skills/align/SKILL.md" \
+  && ok "and a skill the game changed stays as it is" || bad "and a skill the game changed stays as it is" "$out"
+
+claw_game="$work/tools-claw"; new_repo "$claw_game"
+out="$(bash "$src/install.sh" --tools=openclaw "$claw_game" 2>&1)"; expect_status "installs for OpenClaw alone" 0 $? "$out"
+[ ! -e "$claw_game/.claude" ] && [ ! -e "$claw_game/CLAUDE.md" ] && [ -f "$claw_game/.agents/skills/next-task/SKILL.md" ] && [ -f "$claw_game/AGENTS.md" ] \
+  && ok "OpenClaw alone gets the core and its skills, and no Claude files" || bad "OpenClaw alone gets the core and its skills, and no Claude files" "$(ls -A "$claw_game")"
+_guards_same=1
+for _g in guard-git.sh guard-protected.sh record-approval.sh record-paths.sh record-watch.sh; do
+  cmp -s "$src/framework/.claude/hooks/$_g" "$claw_game/.openclaw/plugin/guards/$_g" || _guards_same=0
+done
+for _g in builder reviewer researcher; do cmp -s "$src/framework/.claude/agents/$_g.md" "$claw_game/.openclaw/plugin/roles/$_g.md" || _guards_same=0; done
+[ "$_guards_same" -eq 1 ] && [ ! -e "$src/framework/.openclaw/plugin/guards" ] && ok "the OpenClaw plugin gets copies of the guards, which have one source" \
+  || bad "the OpenClaw plugin gets copies of the guards, which have one source" "$(ls -R "$claw_game/.openclaw" 2>&1)"
+if command -v node >/dev/null 2>&1; then
+  mkdir -p "$claw_game/director"; mkdir -p "$work/not-a-project"
+  out="$(node "$src/tests/openclaw-plugin.mjs" "$claw_game" "$work/not-a-project" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  (ok|note) ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw plugin loads the rules and runs the guards" \
+    || bad "the OpenClaw plugin loads the rules and runs the guards" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw plugin (needs Node)\n'
+fi
+core_game="$work/tools-none"; new_repo "$core_game"   # what --tools none installs is tested in installer-c
+plain_game="$work/tools-default"; new_repo "$plain_game"
+out="$(bash "$src/install.sh" "$plain_game" 2>&1)"
+[ -f "$plain_game/.claude/settings.json" ] && [ -f "$plain_game/CLAUDE.md" ] && [ ! -e "$plain_game/.agents" ] \
+  && ok "without --tools a new game gets the Claude Code adapter only" || bad "without --tools a new game gets the Claude Code adapter only" "$out"
+
+# A game from before --tools has no # tools line: it keeps the Claude adapter. Changing the choice removes
+# the adapter that isn't chosen any more, except a file the game changed.
+grep -v '^# tools ' "$plain_game/.godot-director/manifest" > "$work/manifest-old" && cp "$work/manifest-old" "$plain_game/.godot-director/manifest"
+out="$(bash "$src/install.sh" "$plain_game" 2>&1)"
+expect_output "a game from before --tools keeps the Claude adapter" "0 new, 0 updated" "$out"
+printf '# mine\n' >> "$plain_game/.claude/hooks/release-check.sh"
+out="$(bash "$src/install.sh" --tools openclaw "$plain_game" 2>&1)"; expect_status "changes the choice" 0 $? "$out"
+[ ! -e "$plain_game/.claude/settings.json" ] && [ -f "$plain_game/.claude/hooks/release-check.sh" ] && [ -f "$plain_game/.agents/skills/design/SKILL.md" ] \
+  && ok "the old adapter goes, apart from the file the game changed, and the new one arrives" \
+  || bad "the old adapter goes, apart from the file the game changed, and the new one arrives" "$out"
+out="$(bash "$src/install.sh" --tools codex "$core_game" 2>&1)"; expect_status "refuses an unknown tool" 1 $? "$out"
+expect_output "and names the ones it knows" "known: claude openclaw, none" "$out"
+out="$(bash "$src/install.sh" --tools none,claude "$core_game" 2>&1)"; expect_status "refuses none beside a tool" 1 $? "$out"
+out="$(cd "$core_game" && bash "$src/install.sh" --tools 2>&1)"; expect_status "refuses --tools without a value" 1 $? "$out"
 }
 
 l_guard() {
@@ -4275,6 +4349,11 @@ guard_write 2 "./director/x" './director/x'
 guard_write 2 "x/../director/y" 'x/../director/y'
 guard_write 2 "absolute POSIX <root>/director/x" "$game/director/x"
 guard_write 2 "Windows C:\\...\\director\\x (escaped backslashes)" 'C:\\git\\Proj\\director\\x' 'C:\git\Proj'
+guard_write 2 "a commit hook in .git" 'C:/git/Proj/.git/hooks/pre-commit' 'C:\git\Proj'
+guard_write 2 "git's settings, in another case" 'C:/git/Proj/.GIT/config' 'C:\git\Proj'
+guard_write 2 "a worktree's .git file" '/srv/topic/.git' '/srv/proj'
+guard_write 0 ".git/info/exclude, which onboarding writes" 'C:/git/Proj/.git/info/exclude' 'C:\git\Proj'
+guard_write 0 ".gitignore and .githooks/" 'C:/git/Proj/.githooks/pre-commit' 'C:\git\Proj'
 guard_write 2 "Windows C:/.../director/x" 'C:/git/Proj/director/x' 'C:\git\Proj'
 guard_write 2 "Git Bash /c/.../director/x" '/c/git/Proj/director/x' 'C:\git\Proj'
 guard_write 2 "Windows path, project root given in Git Bash form" 'C:\\git\\Proj\\director\\x' '/c/git/Proj'
@@ -9372,6 +9451,24 @@ for c in 'Get-Content director/notes.md' 'Copy-Item director/art/a.png src' 'Get
 asks_case 'exit 2' "$dir" $'@\'\nx\n\'@ | Set-Content director/x.gd' PowerShell
 asks_case pass "$dir" $'@\'\nrm director/notes.md\n\'@ | Set-Content src/x.md' PowerShell
 wait
+# .git holds the commit hooks and git's settings: no command writes there but git's own and tools/setup-clone.sh.
+for c in 'cp x .git/hooks/pre-commit' 'echo x > .git/config' 'echo x>>./.git/hooks/pre-push' 'rm .git/hooks/pre-commit' 'rm -rf .git' 'mv .git/hooks old' 'mv x .git/hooks/pre-commit' 'chmod -x .git/hooks/pre-commit' \
+  "sed -i 's/a/b/' .git/config" "sed -i -e 's/a/b/' .git/config" "perl -pi -e 's/a/b/' .git/config" 'cat x | tee .git/hooks/pre-commit' 'cd .git && cp ../x hooks/pre-commit' 'cd .git/hooks && rm pre-commit' 'cp x sub/../.git/config' \
+  'cp x "../asks-topic/.git"' 'ln -s .git/hooks h' 'ln -sf ../../x .git/hooks/pre-commit' 'cp x .g*/config' 'cp x .g"it"/config' 'cp x "$PWD/.git/config"' 'find .git -name "pre-*" -delete' \
+  "find . -path './.git/hooks/*' -delete" 'git log -1 > .git/config' 'bash -c "cp x .git/hooks/pre-commit"' 'dd if=x of=.git/config' 'curl -o .git/hooks/pre-commit https://example.com' 'tar -xf a.tar -C .git/hooks' \
+  'touch .git/info/../config'; do asks_case 'exit 2' "$dir" "$c"; done
+mkdir -p "$dir/.git/hooks"; asks_case 'exit 2' "$dir/.git/hooks" 'rm -f pre-commit'
+for c in 'cat .git/config' 'cp .git/hooks/pre-commit src/' 'ls .git/hooks' 'grep -rn x .git/config > src/out' 'git status' 'git fetch origin topic' 'git worktree add ../w topic' 'git init sub/new' 'git commit -m "docs: rm .git/hooks/pre-commit > x"' \
+  'bash tools/setup-clone.sh' 'rm .gitignore' 'cp x .github/workflows/a.yml' 'echo x > .gitattributes' 'rm -r .githooks/old' 'cp x sub/repo.git' "find . -path ./.git -prune -o -name '*.tmp' -delete" "find . -name '*.tmp' -not -path './.git/*' -delete" \
+  "sed -i 's/.git/x/' src/a" 'rsync -a src/ ../copy --exclude .git' 'echo /Godot-Director/ >> .git/info/exclude'; do asks_case pass "$dir" "$c"; done
+for c in 'Copy-Item x .git\hooks\pre-commit' 'Set-Content -Path .git/config -Value y' 'Remove-Item .GIT/hooks/pre-commit' "'x' > .git\\config"; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+# A release to production asks; a dry run and UAT don't.
+for c in 'bash tools/release.sh production' 'bash tools/release.sh production Web' './tools/release.sh production' 'timeout 240 bash tools/release.sh production' 'cd tools && bash ./release.sh production' 'bash -x tools/release.sh "production"' \
+  'git status && bash tools/release.sh production | tee log' 'bash -c "bash tools/release.sh production"' 'bash tools/release.sh "$STAGE"'; do asks_case ask "$dir" "$c"; done
+asks_case ask "$dir" 'bash tools/release.sh production' PowerShell; asks_case ask "$dir" 'bash tools\release.sh production' PowerShell
+for c in 'bash tools/release.sh uat' 'bash tools/release.sh production --dry-run' 'bash tools/release.sh --dry-run production Web' 'bash -n tools/release.sh production' 'cat tools/release.sh' 'grep -n production tools/release.sh' \
+  'echo bash tools/release.sh production'; do asks_case pass "$dir" "$c"; done
+wait
 # Git Bash calls the temp folder /tmp, and $CLAUDE_PROJECT_DIR names it C:/...; both are the project's folder.
 case "${OSTYPE:-}" in
   msys*|cygwin*)
@@ -9389,8 +9486,8 @@ case "${OSTYPE:-}" in
   *) echo "  skip  director/ in Windows' temp folder, which Git Bash also calls /tmp" ;;
 esac
 bad_cases="$(cat "$work"/asks-[0-9]* 2>/dev/null)"
-[ -z "$bad_cases" ] && ok "the guard asks before a push to main, a tag, a release and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($n cases)" \
-  || bad "the guard asks before a push to main, a tag, a release and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/" "$bad_cases"
+[ -z "$bad_cases" ] && ok "the guard asks before a push to main, a tag, a release, one to production too, and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ and .git ($n cases)" \
+  || bad "the guard asks before a push to main, a tag, a release, one to production too, and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ and .git" "$bad_cases"
 out="$(cd "$dir" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2"}}' | bash "$src/framework/.claude/hooks/guard-git.sh")"
 expect_output "it names each reason in one answer" '^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[^"]*push to main; create, move or delete the tag v2\."\}\}$' "$out"
 }
@@ -9407,6 +9504,7 @@ if [ -n "$godot" ]; then
   lane_start prototype           l_prototype
 fi
 lane_start installer-c         l_installer_c
+lane_start openclaw            l_openclaw
 lane_start stop-hook-session   l_stop_hook_session
 lane_start release-check       l_release_check
 lane_start orphan-report       l_orphan_report
@@ -9462,7 +9560,7 @@ if [ -n "$godot" ]; then
   lane_start playlog             l_playlog             warm
 fi
 
-lanes_print framework installer-a installer-b installer-c guard guard-records guard2 guard-asks records-a records-b records-c records-d records-e \
+lanes_print framework installer-a installer-b installer-c openclaw guard guard-records guard2 guard-asks records-a records-b records-c records-d records-e \
   approvals-a approvals-b approvals-c approvals-d stop-hook-session release-check orphan-report
 if [ -z "$godot" ]; then
   echo "check and hooks: skipped (pass the path to Godot 4.5+ to test them)"

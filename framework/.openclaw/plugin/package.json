@@ -1,0 +1,14 @@
+{
+  "name": "godot-director",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Godot Director's rules and guards for OpenClaw",
+  "license": "MIT",
+  "type": "module",
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": {
+      "pluginApi": ">=2026.12.16"
+    }
+  }
+}

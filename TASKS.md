@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T57 · B8 · R1
+**Next IDs:** T58 · B8 · R1
 
 ## Queue
+
+### T57 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
+- Touches: install.sh, framework/.openclaw/plugin/ (new), tests/openclaw-plugin.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: `install.sh --tools` takes `claude`, `openclaw`, both or `none`, an upgrade keeps the choice, and the OpenClaw skills, guards and roles are copies of their one source (test) · in a Godot Director project the plugin gives a session `AGENTS.md`, the rules and the skill triggers, runs the same guard scripts, a guard that can't run blocking the call, and records a typed approval of the owner's only (test) · it leaves other projects alone, those of App Director and SaaSAllTheThings included (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T368
 
 ### T56 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
 - Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, framework/.godot-director/rules.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
