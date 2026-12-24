@@ -2,7 +2,7 @@
 
 Each entry lists what changed. **Upgrade steps** at the end of an entry cover both framework fixes and game-owned file updates (AGENTS.md, TASKS.md, the GDD), so every project reaches the same capability level after upgrading. Onboarding carries them out; the fast upgrade mode runs only these steps, and the full mode also re-checks everything as if newly installed.
 
-## Unreleased
+## 4.11.0 (2026-12-24)
 
 - **A write inside a substitution no longer gets past `director/` and `.git`.** `echo $(rm director/notes.md)`, a backtick span, `<(...)`, nested ones, also in double quotes or an assignment, and PowerShell's `(...)` and `@(...)`, are refused as the same command alone is. Reading inside one still passes, and so does a message or single-quoted text that only names a write. A command that names `director/` or `.git`, or removes or moves files, and holds more than about 60 substitutions is refused.
   - **Upgrade steps:** none in Claude Code. With OpenClaw, install the plugin again, since it holds copies of the guard scripts: run `node .openclaw/setup.mjs --apply`, then `openclaw gateway restart`.
