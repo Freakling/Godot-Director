@@ -19,10 +19,10 @@ The human makes every design and ownership decision; you gather, propose and wri
    - **migrate from 1.x:** `.promptx/personas/` or `playtesting/FUNCTION_CHECK.md` exists. An `AGENTS.md` alone isn't proof, since many projects have one.
    - **existing game:** `project.godot` and scripts, without Godot Director.
    - **fresh start:** no `project.godot`, or an empty project.
-6. **Assistant adapters.** For a first install, ask which assistants will work on the game. The answer is `claude`, the default, or `none` if only using other assistants; the core works through `AGENTS.md`. An upgrade keeps the earlier choice.
+6. **Assistant adapters.** Run `bash "$GDIR/install.sh" --detect .`, which says for Claude Code and OpenClaw whether it finds each on this machine and why; you count too, as the assistant you are. OpenClaw may run as another user of the machine, where the script can't see it. Tell the human what was found and let them confirm which assistants will work on the game: `claude`, `openclaw`, both, or `none` for only other assistants, which work through `AGENTS.md`. An upgrade keeps the earlier choice; offer an assistant it finds that isn't in it.
 
 ## 2. Install the files
-Run `bash "$GDIR/install.sh" --tools <claude|none> .` for a first install. For an upgrade, run `bash "$GDIR/install.sh" .` without `--tools`. Then read its report.
+Run `bash "$GDIR/install.sh" --tools <claude|openclaw|claude,openclaw|none> .` for a first install. For an upgrade, run `bash "$GDIR/install.sh" .` without `--tools`, or with it, naming every assistant, when the human adds one. Then read its report.
 - **`CONFLICTS`** (`<file>.gdir-new`) mean the project already had its own version of a framework file:
   - `.claude/settings.json`: merge it, keeping the project's permissions, hooks and env and adding Godot Director's.
   - Files left over from 1.x (migrate mode): take the new version.
@@ -44,19 +44,20 @@ Run `bash "$GDIR/install.sh" --tools <claude|none> .` for a first install. For a
   > - **Full**: does everything fast does, then re-checks all project files against the current standards; same thoroughness as a fresh install of this version. Choose this after many versions have accumulated, for a new machine or contributor, or when you want a complete review.
 
   Then:
-  1. Read the entries in `$GDIR/CHANGELOG.md` newer than the old version (the install report names it). Carry out each **Upgrade steps** section in order. From 2.x that includes 3.0.0.
+  1. Read the entries in `$GDIR/CHANGELOG.md` newer than the old version (the install report names it). Carry out each **Upgrade steps** section in order. From 2.x that includes 3.0.0. A change to the GDD, the decisions, the items or the `[records]` and `[approval]` settings made during an upgrade is a record change like any other: it goes through an approved summary (`.godot-director/procedures/design.md` › Summary and approval). In Claude Code the hook wiring is read when a session starts, so the approval hook works from the next session after the upgrade; until then the human approves with `bash tools/records.sh approve <id>` in their own terminal.
   2. If full, carry out steps 4-8.
   3. Run step 3 only if `bash tools/check.sh` exits 3 (fast) or run it again now (full).
   4. **Screens.** Run `bash tools/ui_capture.sh --missing` (the Screens checks of `.godot-director/procedures/align.md`) and tell the human which screens the catalog doesn't cover yet. It lists them; it never fails the upgrade. Offer to add the entries now or leave them for the next item that touches a screen. An upgrade keeps the game's own `AGENTS.md` and `tools/check.cfg`, and the installer writes a new `tools/ui_capture.cfg` with the layout lint in the check off (`check_in_check=false`, `enforce=[]`); tell the human they can turn it on a screen at a time, in `enforce`, once the screen's capture is lint-clean.
-  5. Summarise what changed, using the CHANGELOG and `git diff --stat`.
-  6. Go to step 9.
+  5. With `openclaw` among the assistants, do section 10 after the commit: an upgrade changes the plugin too.
+  6. Summarise what changed, using the CHANGELOG and `git diff --stat`.
+  7. Go to step 9.
 
 ## 3. Godot for this clone
 Run `bash tools/setup-clone.sh --skip-hook`, adding the Godot path if the human gave one. It finds Godot 4.5+ and saves the path in `tools/godot_bin.local`, which is gitignored and never committed. If it exits 3, ask the human where Godot is and rerun it with the path. On Windows, prefer the `*_console.exe` build.
 
 gitleaks is optional and recommended: with it on the PATH, the check and the pre-commit hook scan for secrets, and without it they print a note and go on. If `command -v gitleaks` finds nothing, tell the human it's worth installing (`winget install gitleaks`, `brew install gitleaks`, or https://github.com/gitleaks/gitleaks#installing) and carry on; never stop for it. (A prototype is the one place that needs it, since its commits skip the check and the scan is their only gate: `/prototype` says so when it is missing.)
 
-Then run `bash tools/check.sh` once and keep the result. An existing game often fails at first; that's information, not a blocker. The pre-commit and pre-push hooks are installed at the very end (step 9), so the install commit isn't blocked.
+Then run `bash tools/check.sh` once and keep the result. An existing game often fails at first; that's information, not a blocker. The git hooks are installed at the very end (step 9), so the install commit isn't blocked.
 
 ## 4. Scan the project (read only)
 - `project.godot`: name, `config/features` (the Godot version), autoloads, main scene, renderer, and window/stretch settings.
@@ -167,11 +168,14 @@ Ask once whether the game uses user stories: in the design interview for a fresh
 At the end of the interview (fresh start), or when the records are drafted from the code and the human's documents (existing game), or once the rewrite has produced them (migrate), and after the user stories above are drafted, show one summary of everything this section will write (`.godot-director/procedures/design.md` › Summary and approval), and wait. Nothing is written before the human approves it.
 1. **List it.** For each file, what it gets, as it will read: the GDD text; each line for `design/decisions.md`, word for word; the Open Questions; the `User stories: on` or `User stories: off` line for AGENTS.md › Project rules and, with user stories on, the stories with their IDs and their Confirmed dates, or `unconfirmed`, the Last validated line, the GDD link and the items' `Stories:` lines; the TASKS.md items in full; and for an existing game the AGENTS.md › Architecture rows. Mark what came from the human's document `(from your document)` and what you inferred `(inferred, please confirm)`.
 2. **Ask:** "Approve this summary, or tell me what to change?"
-3. Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options. Then write all of it; it goes into the install commit (section 9). The project facts, settings and ownership of sections 6 to 8 keep the install commit's approval as their gate, except that exports and release have a summary of their own (`export.md` › Set up exports, `release.md` › Set up release).
+3. Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options. Then write all of it; it goes into the install commit (section 9). The records gate doesn't judge the first commit of the GDD, the decisions or TASKS.md, so a new install needs no registered summary; where HEAD already has one and this clone's hooks are installed, register it as `design.md` › Summary and approval says. The project facts, settings and ownership of sections 6 to 8 keep the install commit's approval as their gate, except that exports and release have a summary of their own (`export.md` › Set up exports, `release.md` › Set up release).
+
+Tell the human once how approving works: they are shown the lines of a summary with an id, and they answer with an approval word (`approve`, `yes`, `ok` and the others in `tools/check.cfg` › `[approval] words`; the seed lists them). Ask whether they want other words as well, in their own language say, and write the answer to `[approval] words`; the first commit of the settings isn't judged either.
 
 ## 6. Project facts and settings
 - **AGENTS.md:** name, pitch, Godot version, dimension, platforms and rendering. Fill in the Layout table from the real folders (delete rows that don't apply), and the Architecture table (from step 5).
 - **`tools/check.cfg`:** set `[screens] dirs` to the real UI folders, and `known` as in step 5. Use `allow_writes_to` only for an autoload a screen legitimately edits, such as Settings, and ask the human first. Put third-party folders in `[scan] skip`. `[autoplay]` starts on for a new game and off for an existing or migrated one (step 8 of Existing game). `[stories] every`, in a game that uses user stories, is how many built items after the last validation of the stories `/next-task` proposes the next one (`.godot-director/procedures/design.md` › Validate the stories); the seed says 10, and the human can decline a proposal. Leave it unless the human wants them validated more or less often.
+- **`[records] bugs`** (`tools/check.cfg`): ask once which bugs you may file as `todo` without the human's approval (`.godot-director/rules.md` › Doing the work, the bugs rule). `cited` (recommended): a bug that names the GDD heading or the confirmed story whose behaviour it restores; any other bug is `proposed`. `all`: every bug you file. `none`: no bug, so every one is `proposed`. Write the answer there, as `bugs="cited"`; changing it later needs the human's approval.
 - **`project.godot`:** it has `untyped_declaration` (step 5); `settings/gdscript/always_track_call_stacks=true` under `[debug]`, so the play log names the script line of an error in release builds too; and the `PlayLog` autoload first under `[autoload]`: `PlayLog="*res://tools/play_log.gd"` (the seed, which extends the framework's `tools/play_log_base.gd`). If the game already has its own `PlayLog`, or another play log, keep it registered as it is and leave the seed unregistered; add an item: "Migrate PlayLog to extend tools/play_log_base.gd, keeping its line formats" (`HH:MM:SS T<turn> [category] text`, so existing logs stay readable). For an existing or migrated game, also add an item to wire the play log: fill the seed's hooks, call `begin_run()` or `continue_run()`, `log_snapshot()` where the player may act, and log each player action from its system (`rules.md` › Everything is logged).
 - **Exports.** Offer the export step: the target platforms and where exports run (this machine, a build container, or a hosted service such as GitHub Actions). Follow `.godot-director/procedures/export.md` › Set up exports, in its voice: short rounds, options with a recommendation. Skip what the project already answers: an existing `export_presets.cfg` and the platforms in the GDD. The step shows a summary and waits for the human's approval before it writes anything. The human can skip the step. A skip puts the open question and the "Set up exports" item that `export.md` › "When the human skips it" describes into that summary, so `/design Q<n>` runs the step later and `/next-task` builds the setup.
 - **Release.** Offer the release step once exports are set up: the command that uploads each preset's build to a platform's UAT branch or channel, the command for production, and the names of the CI secrets the commands need (values are never written in the repo or the chat). Follow `.godot-director/procedures/release.md` › Set up release, in its voice. The step shows a summary and waits for the human's approval before it writes anything. The human can skip the step. A skip puts the open question and the "Set up release" item that `release.md` › "When the human skips it" describes into that summary.
@@ -193,7 +197,7 @@ For each area below, state the default and ask the human whether they want to ow
 
 ### Designing screens by drawing
 Ask once, in the UI row of the table above: do they want to design screens by drawing over screenshots of the running game (`/ui-design`; free Excalidraw, no account)?
-- **Yes:** the row becomes `director designs (director/ui/), agent builds`, with the same placeholder. Offer `director/` (below) with `director/ui/` and an empty `director/.gdignore`, and tell them the loop: `/ui-design capture` writes a starter drawing per screen, they draw and save it as `director/ui/<screen>.excalidraw`, and `/ui-design process <screen>` turns it into the screen's spec.
+- **Yes:** the row becomes `director designs (director/ui/), agent builds`, with the same placeholder. Offer `director/` (below) with `director/ui/` and an empty `director/.gdignore` (the `--director-ui` command there), and tell them the loop: `/ui-design capture` writes a starter drawing per screen, they draw and save it as `director/ui/<screen>.excalidraw`, and `/ui-design process <screen>` turns it into the screen's spec.
 - **No:** the row stays `agent` and nothing else changes. Capture, the layout lint and the catalog still work. No open question and no item is added: drawing is optional, never a prerequisite.
 
 For a new game, the catalog (`tools/ui_screens.gd`) starts with the main scene; the Layout table in AGENTS.md lists `design/ui/`. A new game starts with the layout lint in the check on (`tools/ui_capture.cfg` › `[lint]` `check_in_check=true`, `enforce=["*"]`).
@@ -202,14 +206,14 @@ For a new game, the catalog (`tools/ui_screens.gd`) starts with the main scene; 
 If the human owns any area, or wants a space the agent will never touch, offer to create `director/`. The agent reads files there for context (reference art, sketches, audio, notes) but never creates, modifies or deletes anything inside it.
 
 If they want it:
-1. Create `director/` and `director/README.md` explaining what it is and that the agent won't touch it.
+1. Run `bash "$GDIR/install.sh" --director .`. It makes `director/` and a `director/README.md` that says what the folder is and that the agent won't touch it, only where they're missing. Don't make them with your own tools: the guards refuse an assistant's writes in `director/`.
 2. Ask whether to gitignore it (for large binary assets) or commit it (for design docs and notes). Update `.gitignore` accordingly.
 3. Add a row to AGENTS.md › Ownership: `director/: human's workspace, read-only for the agent`.
-4. If they want to design screens by drawing over screenshots (`/ui-design`), also create `director/ui/` and an empty `director/.gdignore`, so the editor doesn't import the PNGs they export there.
+4. If they want to design screens by drawing over screenshots (`/ui-design`), also run `bash "$GDIR/install.sh" --director-ui .`, which adds `director/ui/` and an empty `director/.gdignore`, so the editor doesn't import the PNGs they export there.
 
 ### Workflow defaults
 - Commits: the agent proposes and the human approves. Pushes happen when the human asks, or never if there's no remote.
-- Model sizing (Claude Code only): **ask the human, and recommend on.** When on, each item size maps to a specific model. Present the default mapping and ask whether any size should differ. Write the agreed mapping into AGENTS.md › Project rules in this exact format (run `/refresh-model-sizing` to update it later when models change):
+- Model sizing (Claude Code; OpenClaw's models are chosen in section 10): **ask the human, and recommend on.** When on, each item size maps to a specific model. Present the default mapping and ask whether any size should differ. Write the agreed mapping into AGENTS.md › Project rules in this exact format (run `/refresh-model-sizing` to update it later when models change):
   ```
   Model sizing: on
   - XS: claude-haiku-4-5-20251001
@@ -244,11 +248,11 @@ If the loops aren't decided yet, leave the placeholders, and add an agent item "
 4. List every file created, changed or deleted (`git status`). That includes the `.uid` files Godot 4.4+ creates next to scripts, among them `tools/check.gd.uid`.
 5. **Commit it all in one commit, after the human approves it and the fixes listed in step 3.**
    - Stage everything: `git add -A -- <those files>`.
-   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/pre-push`, plus `.claude/hooks/*.sh`.
+   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/pre-push .githooks/commit-msg`, plus `.claude/hooks/*.sh`.
    - Use the message `chore: install Godot Director <version>` (or `migrate to` / `upgrade to`). The body names the mode and anything you inferred.
-6. **The pre-commit and pre-push hooks.**
-   - If the check passes, run `bash tools/setup-clone.sh`, which installs both.
-   - If the check fails, leave the hooks off and add an item: "Install the pre-commit and pre-push hooks once the check passes (`bash tools/setup-clone.sh`)".
+6. **The pre-commit, pre-push and commit-msg hooks.**
+   - If the check passes, run `bash tools/setup-clone.sh`, which installs all three.
+   - If the check fails, leave the hooks off and add an item: "Install the pre-commit, pre-push and commit-msg hooks once the check passes (`bash tools/setup-clone.sh`)".
    - If setup-clone exits 4, tell the human what it printed (an existing hook or `core.hooksPath` needs a manual line).
 7. **Manual install:** offer to delete the Godot Director folder from the game. Deleting it is recommended, since upgrades come from a fresh download or the plugin. If the human keeps it, leave it in `.git/info/exclude`.
 8. **Offer a "Development" section for the game's README:** clone, then `bash tools/setup-clone.sh`, then the commands.
@@ -258,3 +262,18 @@ If the loops aren't decided yet, leave the placeholders, and add an agent item "
    - with the Claude adapter: to restart Claude Code, because skills, hooks and permissions load when a session starts;
    - to open the project in the Godot editor once, and commit the `.uid` and `.import` files it creates;
    - that every new clone needs `bash tools/setup-clone.sh`.
+10. With `openclaw` among the assistants, go on to section 10. Onboarding isn't done before the doctor passes.
+
+## 10. OpenClaw (only when it is one of the assistants)
+
+OpenClaw needs a plugin and four agents in its own config, outside the game: the agent the human talks to and the builder, reviewer and researcher it starts. That config belongs to the human. Everything here runs as the user OpenClaw runs as; when that is another user than yours, the human runs the commands there and tells you what they printed. Once the plugin runs, it refuses an OpenClaw session some of these commands: the human runs what you're refused.
+
+1. **Name the agent.** Propose a short id, such as the game's name, and let the human choose. An agent that already works in this game keeps its id.
+2. **Print or apply.** Run `node .openclaw/setup.mjs --agent <id>`. It changes nothing in OpenClaw: it prints the config change and the commands. Show both, say what they do (they install the Godot Director plugin, let it read the messages to these agents so that it sees a typed approval, and add or update these four agents only), and ask the human which they want:
+   - **Print:** they run the commands themselves.
+   - **Apply:** you run `node .openclaw/setup.mjs --agent <id> --apply`. Only after their answer.
+3. **Restart.** The human runs `openclaw gateway restart`: it stops what their other agents are doing, so never run it for them.
+4. **Models.** Ask which OpenClaw models build here. Each needs a context window of 64K tokens or more, set in the model's server and in OpenClaw's `contextWindow` for it: with 32K, the rules and the procedures alone fill it. Then write the Model sizing for OpenClaw block (`.godot-director/procedures/refresh-model-sizing.md`). Commit it with the human's approval.
+5. **Test the models and the setup.** Run `node .openclaw/doctor.mjs --models`. It runs each model through five short scenarios, which takes a while with a local model and costs tokens with a paid one: say so first. A model that doesn't pass can read and answer, not build. The human can choose another, or let it build anyway with `node .openclaw/doctor.mjs --build-anyway <model>`, which they run themselves; say what the test found it misses.
+6. **First session.** Tell the human how to approve a summary there: they type an approval word, alone or with the id ("Approve S7"), in OpenClaw's own chat; a chat app may add text around it, and they then run `bash tools/records.sh approve <id>` in a terminal. Ask them to send the agent a message, such as "What's next?", and run `node .openclaw/doctor.mjs` again. It now also sees that the guards were active in that session, that the git identity is unchanged and that the session left nothing behind.
+7. **Done** when the doctor ends with "All good". Fix what it names until it does, and tell the human about each `WARN`.

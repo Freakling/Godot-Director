@@ -43,10 +43,10 @@ The request is `prepare` (the default), `process`, or `all` (a full regression r
      It uses the item's own `(play)` outcome for what to try, so the usual collection of outcomes picks it up.
 
 ## Process
-Read the whole ticked file first and work out what it leads to. Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options. The summary lists the `B` items, the story rewrites and ticks (with user stories on), the records of design findings (decision lines and Open Questions), and the Processed line.
+Read the whole ticked file first and work out what it leads to. Write nothing until the human approves a summary of all of it, registered, shown and approved as `design.md` › Summary and approval says (confirmed stories, a decision line, an Open Question and a `todo` bug the bugs rule doesn't free (`rules.md` › Doing the work) are protected; a `proposed` item, the ticked file and its Processed line are free); a chat message or an "Other" answer before then re-opens the options. The summary lists the `B` items, the story rewrites and ticks (with user stories on), the records of design findings (decision lines and Open Questions), and the Processed line.
 1. **Works:** nothing to record; the ticked file is the record.
 2. **Broken:** draft a `B` item.
-   - Take the repro from the notes, set `Found in:` to the file, and, with user stories on, take `Stories:` from the item it was found under.
+   - Take the repro from the notes, set `Found in:` to the file, `GDD:` to the heading that states the behaviour (or `(none)`), and, with user stories on, take `Stories:` from the item it was found under.
    - Judge the severity from the notes: `high` if it crashes or blocks play, `low` if it's cosmetic, `med` otherwise.
    - If the notes say the rule itself should change, it's a design question instead: offer options (`design.md`), or draft an Open Question.
 3. **Not ticked:** leave it. It comes back in the next round.

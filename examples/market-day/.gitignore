@@ -16,6 +16,7 @@
 /tools/release.sh
 /tools/stories.sh
 /tools/prototype.sh
+/tools/records.sh
 /tools/ui_capture.sh
 /tools/ui_capture.gd
 /tools/ui_catalog.gd
@@ -40,3 +41,4 @@
 /builds/
 /design/ui/captures/
 /playtesting/autoplay/
+/.godot-director/state/

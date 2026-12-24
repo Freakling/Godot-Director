@@ -13,6 +13,8 @@ Assess your own tool honestly before continuing.
 
 **Claude Code:** both are supported. Continue to step 1.
 
+**OpenClaw:** both are supported, when your instructions name the project's builder. Continue to step 1.
+
 **Any other tool:** state which of the two capabilities your tool has. If either is missing, tell the human:
 
 > Model sizing requires an assistant that can both spawn subagents and select their model per call. [Tool] doesn't support that combination, so the feature is skipped; every build runs on whichever model this session uses.
@@ -43,6 +45,19 @@ Recommend one model for each of the five item sizes with a one-line reason.
 
 Note any models the human may not have access to: Opus requires a plan that includes it; Fable requires Claude platform access or usage credits. Adjust the proposal if access is limited (e.g. no Opus → use `claude-sonnet-5-5` for L and XL).
 
+**OpenClaw:** the block is its own, beside Claude Code's, because the model IDs differ (`openclaw models list` prints them, as `provider/model`):
+
+```
+- Model sizing for OpenClaw: on
+  - XS: <provider/model>
+  - S:  <provider/model>
+  - M:  <provider/model>
+  - L:  <provider/model>
+  - XL: <provider/model>
+```
+
+Propose only models the doctor script has passed (`node .openclaw/doctor.mjs --models`). One model for every size is fine when there is only one.
+
 **Other tools:** state the session model this tool is running on, then list the available model IDs you know about with a short description. Apply the same tier logic (fast/low-cost for XS and S; balanced for M; most capable for L and XL) using those IDs.
 
 ## 3. Ask the human
@@ -65,6 +80,8 @@ Model sizing: on
 - L: <model-id>
 - XL: <model-id>
 ```
+
+In OpenClaw, write its own block (step 2) instead, and leave Claude Code's as it is.
 
 If model sizing was off, ask whether to turn it on before writing the block.
 

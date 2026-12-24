@@ -60,6 +60,6 @@ Keep it short: one table, then the lines under it.
 - For `--replay`: whether it failed at the same step, and the new run folder (it ends in `-replay`).
 
 ## File and confirm
-- Each real bug becomes a `B` item once the human agrees (at once inside a `/next-task` run), in the format of `.godot-director/tasks.md`: `Repro:` the scenario, seed, step and signature, and the run folder and replay command; `Found in:` the review's path. Never edit `director/`.
+- Each real bug becomes a `B` item once the human agrees (at once inside a `/next-task` run), in the format of `.godot-director/tasks.md`: `Repro:` the scenario, seed, step and signature, and the run folder and replay command; `Found in:` the review's path. It is `proposed`, or `todo` where `rules.md` › Doing the work (the bugs rule) allows it, with `GDD:` or `Stories:` naming what it restores; one the human wants as `todo` otherwise goes through `design.md` › Summary and approval. Never edit `director/`.
 - A fix is confirmed by playing the same scenario and seed again: the signature leaves the delta's "still present", and `bash tools/log_review.sh --check sig-xxxxxxxx` says whether it is in that log (exit 0 absent, 1 present).
 - A finding the framework can't tell from intended behaviour (a block that is meant to last) is the human's call: show it, with the options, and don't file it.

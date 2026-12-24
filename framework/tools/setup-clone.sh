@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Godot Director per-clone setup · framework-owned: replaced on upgrade.
 #
-#   bash tools/setup-clone.sh [path to Godot]              Godot path + pre-commit and pre-push hooks
+#   bash tools/setup-clone.sh [path to Godot]              Godot path + pre-commit, pre-push and commit-msg hooks
 #   bash tools/setup-clone.sh --skip-hook [path to Godot]  only the Godot path
 #
 # Run it once in every new clone or worktree; running it again is harmless.
 # 1. Finds Godot 4.5+ (the given path, the saved one, $GODOT_BIN, PATH, then the usual install
 #    folders) and saves it as the first line of tools/godot_bin.local (gitignored, per machine).
-# 2. Installs small pre-commit and pre-push hooks in .git/hooks that run the committed .githooks/pre-commit
-#    and .githooks/pre-push. Other hooks, such as Git LFS's, keep working; an existing hook of somebody else's
+# 2. Installs small pre-commit, pre-push and commit-msg hooks in .git/hooks that run the committed
+#    .githooks/pre-commit, .githooks/pre-push and .githooks/commit-msg. Other hooks, such as Git LFS's, keep working; an existing hook of somebody else's
 #    is never overwritten: one that already runs ours is left alone, and one that doesn't gets the line to
 #    add printed (exit 4). The same for the hooks in a core.hooksPath folder. The hooks are installed even
 #    when step 1 finds no Godot: they fail closed (a commit that needs the check is blocked until Godot is
@@ -74,7 +74,7 @@ else
   echo "setup: Godot $version: $godot (saved in tools/godot_bin.local)"
 fi
 
-# --- 2. pre-commit and pre-push hooks -----------------------------------------------------------
+# --- 2. pre-commit, pre-push and commit-msg hooks -------------------------------------------------
 # Installed even when no Godot was found (exit 3 above): the hooks fail closed, so a commit that needs the
 # check is blocked until Godot is found, rather than going through with no hook at all. Worktrees share
 # them, prototypes too.
@@ -84,30 +84,31 @@ done_with() { [ "$exit_code" -ne 0 ] && exit "$exit_code"; exit "$1"; }
 add_for() { # <hook>
   case "$1" in
     pre-push) printf '%s' $'refs="$(cat)"; printf \'%s\\n\' "$refs" | bash .githooks/pre-push "$@" || exit 1  (then give the rest of that hook its input from $refs: printf \'%s\\n\' "$refs" | <its other commands>)' ;;
+    commit-msg) printf '%s' 'bash .githooks/commit-msg "$@" || exit 1' ;;
     *) printf '%s' 'bash .githooks/pre-commit || exit 1' ;;
   esac
 }
 [ "$skip_hook" -eq 1 ] && done_with 0
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  echo "setup: not a git repository, so no pre-commit or pre-push hook."
+  echo "setup: not a git repository, so no pre-commit, pre-push or commit-msg hook."
   done_with 4
 fi
 hooks_path="$(git config --get core.hooksPath)"
 if [ "${hooks_path%/}" = ".githooks" ]; then
-  # Godot Director 1.x setups: .githooks/pre-commit and .githooks/pre-push already run, but other hooks (Git LFS) don't.
-  echo "setup: core.hooksPath=.githooks runs the pre-commit and pre-push hooks directly. To keep other hooks such as"
+  # Godot Director 1.x setups: the hooks in .githooks/ already run, but other hooks (Git LFS) don't.
+  echo "setup: core.hooksPath=.githooks runs the pre-commit, pre-push and commit-msg hooks directly. To keep other hooks such as"
   echo "       Git LFS working, run 'git config --unset core.hooksPath' yourself, then run this again."
   done_with 0
 elif [ -n "$hooks_path" ]; then
-  # Another hook manager's folder (husky): its pre-commit and pre-push hooks have to run ours. A relative
+  # Another hook manager's folder (husky): its pre-commit, pre-push and commit-msg hooks have to run ours. A relative
   # path is relative to the repository top.
   case "$hooks_path" in /*|?:*) hp_dir="$hooks_path" ;; *) hp_dir="$(git rev-parse --show-toplevel)/$hooks_path" ;; esac
   need=""
-  for name in pre-commit pre-push; do
+  for name in pre-commit pre-push commit-msg; do
     grep -qs "[.]githooks/$name" "$hp_dir/$name" || need="$need $name"
   done
   if [ -z "$need" ]; then
-    echo "setup: this clone uses core.hooksPath=$hooks_path, and its pre-commit and pre-push hooks run .githooks/pre-commit and .githooks/pre-push."
+    echo "setup: this clone uses core.hooksPath=$hooks_path, and its pre-commit, pre-push and commit-msg hooks run the ones in .githooks/."
     done_with 0
   fi
   echo "setup: this clone uses core.hooksPath=$hooks_path (e.g. husky), and these hooks there don't run Godot Director's .githooks/ ones:$need"
@@ -121,7 +122,7 @@ fi
 hooks_dir="$(git rev-parse --git-path hooks)"
 mkdir -p "$hooks_dir"
 hook_status=0
-for name in pre-commit pre-push; do
+for name in pre-commit pre-push commit-msg; do
   hook="$hooks_dir/$name"
   # A hook installed by 2.x, under the old name Claude4Godot, is replaced too (until 4.0). Somebody else's
   # hook that already runs the committed one (Git LFS's pre-push, chained) is left as it is.

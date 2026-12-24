@@ -47,6 +47,7 @@ Examples:
   - M: claude-sonnet-5-5
   - L: claude-opus-5-5
   - XL: claude-opus-5-5
+- Model sizing for OpenClaw: on, with the same five entries as `provider/model`, such as openai/gpt-5.4
 - No git remote: never push.
 - Dev menu: in game (F12, debug builds only)
 - User stories: on

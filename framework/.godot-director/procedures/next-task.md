@@ -22,7 +22,7 @@ The request can be:
 5. **Items already `in-progress`:**
    - **Claimed today:** another session may be working on it right now, so ask before touching it.
    - **Older:** a session probably ended mid-task. Read its `Note:`, look at `git status` and `git diff`, then resume it or set it back to `todo`, and say which.
-6. **Candidates** are `agent` items with status `todo` whose `Depends on` items are all `done` (a `Q<n>` there counts once it is no longer in GDD › Open Questions), research items included. IDs missing from TASKS.md are in `TASKS-archive.md`.
+6. **Candidates** are `agent` items with status `todo` whose `Depends on` items are all `done` (a `Q<n>` there counts once it is no longer in GDD › Open Questions), research items included. A `proposed` item is never a candidate, and an item that depends on one waits. If the human names a `proposed` item, say it is proposed, show it in full and ask for the approval that makes it `todo` (`design.md` › Summary and approval); don't build it on the name alone. IDs missing from TASKS.md are in `TASKS-archive.md`.
 7. **Order:** `high` bugs first, then everything else in file order. File order is the human's priority, so don't reorder.
 8. **Nothing ready?** Report what's blocked and on what (dependencies, `human` items, open questions), and stop.
 
@@ -39,12 +39,13 @@ Every subagent's report is followed by a cleanup before anything else: find the 
 - **In Claude Code,** give the `builder` subagent the item's ID and full text. Tell it to skip the final `bash tools/check.sh` call: step 4 runs the check from this session, and the pre-commit hook is the safety net. Run it in the foreground (`run_in_background: false`), and never run two builders at once: they would edit, and check, each other's files.
   1. Before starting it, create the file `.godot/godot-director/building`. When the report arrives, stop each background task the builder left with TaskStop, by the ID that its "moved to the background" result or the task list gives, then delete the file. While it exists, the Stop hook leaves the half-built files alone.
   2. Pass that model as `model: <id>`.
+- **In OpenClaw,** start the project's builder with `sessions_spawn`: its `agentId` (your instructions name it), the item's ID and full text as `task`, and as `model` the entry for the item's size in AGENTS.md › Project rules › Model sizing for OpenClaw. Then call `sessions_yield` and wait for its report. A result that warns about the model means OpenClaw didn't know it and used another: tell the human. Never run two builders at once. The reviewer and the researcher start the same way.
 - **Other tools:** follow `build.md` yourself, or in a subagent if your tool has them, with its model set as section 3 says.
 - **Autoplay.** The builder plays the scenarios the item names, such as the one behind an `(autoplay)` outcome, plus `smoke`, before it reports (`build.md` step 6), and the report's `Autoplay:` line carries the review's delta line.
 - **A rebuild** (after a failure, a blocked report or review findings) gets the previous report, anything the human said about the item, and word that the earlier attempt's edits are still in the tree to continue from.
 - **Report `blocked`:** the report brings the question with options and a recommendation. Put it to the human.
   - If the answer is a design decision, the summary lists its records, as `design.md` lists them. Write nothing until the human approves a summary of all of it (`design.md` › Summary and approval); a chat message or an "Other" answer before then re-opens the options.
-  - Once it is approved, record it following `design.md` › Record each decision before rebuilding. It's committed with the item.
+  - Once it is approved, record it following `design.md` › Record each decision and commit its records at once, as their own commit, before the rebuild: an approval is used by its commit, and a later message from the human withdraws one that isn't committed.
   - Then rebuild, including the answer.
 - **Report `failed`:**
   - An item built on a smaller-tier model gets one rebuild on the next-size model, set on the launch as section 3 says, and its size is annotated `S (escalated from XS)` or similar. An `XL` failure (already on the largest model) stops: give the human the check output without retrying.
@@ -55,24 +56,24 @@ Every subagent's report is followed by a cleanup before anything else: find the 
 Run `bash tools/check.sh --if-changed`. It passes at once if the files are as the builder left them. Don't re-read the changed files unless the report or the check gives a reason.
 
 ## 5. Update the records
-From the report:
+From the report. The status changes, the `Note:` lines, `Next IDs`, `Found:` items filed `proposed` (or a `todo` bug under the bugs rule) and a drafted `unconfirmed` story are free for the records gate. Anything protected goes through `design.md` › Summary and approval.
 - Set the item to `done`, and delete its `Note:` if it has one.
 - `Systems:` → AGENTS.md › Architecture.
 - A milestone finished or changed → its row in TASKS.md › Milestones.
-- `Found:` → new items, in the format in `.godot-director/tasks.md` (IDs from `Next IDs`, then bump it).
-- `Autoplay:` → an `(autoplay)` outcome is done once that line shows its scenario ran with the finding it names fixed or absent. A finding it reported and left unfixed becomes a `B` item with the signature, scenario, seed, step and replay command (`autoplay.md` › File and confirm); the run files it without asking.
+- `Found:` → new items, in the format in `.godot-director/tasks.md` (IDs from `Next IDs`, then bump it), filed `proposed`, or `todo` for a bug where `rules.md` › Doing the work (the bugs rule) allows it.
+- `Autoplay:` → an `(autoplay)` outcome is done once that line shows its scenario ran with the finding it names fixed or absent. A finding it reported and left unfixed becomes a `B` item with the signature, scenario, seed, step and replay command (`autoplay.md` › File and confirm), filed without asking, as a `Found:` line is.
 - Name any difference from `Touches` in your report to the human.
 
 ## 6. Review
 Only when `rules.md` › Reviews and model size calls for one, judged from the item's size and the report's `API/saves:` line.
 1. Make new files show up in the diff with `git add -N <new files>`, then write it: `git diff HEAD > .godot/godot-director/review.diff`.
 2. Ask for a review following `review.md`; in Claude Code, that's the `reviewer` subagent, with its model set as section 3 says for the item's size. Give it the item ID, the builder's report and the check result. When it reports, stop anything it left in the background, as section 3 says.
-3. Code findings that are in scope: rebuild with the findings. Record findings: fix them yourself. Everything else becomes new items.
+3. Code findings that are in scope: rebuild with the findings. Record findings: fix them yourself. Everything else becomes new items, filed as step 5 files a `Found:` line.
 4. Review again only if the fixes were substantial.
 
 ## 7. Commit and report
 - **Commit** as `rules.md` › Git describes: one commit for the item's paths, including its records (with `design/user-stories.md` when the claim drafted a story). The pre-commit hook is the gate. A research item's paths are its note and TASKS.md, and its message is `docs: <summary> (R3)`. Pause for approval unless the human has said to work autonomously ("do the next N tasks", "work through the queue", "grab tasks until you're blocked"), in which case commit without pausing and include all commits in the final report.
-- **Report** in a few lines: what changed, the check result, placeholders added, and anything waiting on the human. Mention that the item's `(play)` outcomes, or a bug fix without a regression test, will be in the next function check.
+- **Report** in a few lines: what changed, the check result, placeholders added, the `proposed` items filed (from `bash tools/records.sh report`), and anything waiting on the human. Mention that the item's `(play)` outcomes, or a bug fix without a regression test, will be in the next function check.
 - **After the commit,** the records hold everything about the item. A new item can start in a fresh session, or after `/clear` in Claude Code, without losing anything.
 
 ## Research items
@@ -84,7 +85,7 @@ A research item (format in `.godot-director/tasks.md`) is a candidate like any o
    - When the report arrives, stop anything the researcher left in the background, as section 3 says.
    - The researcher never asks the human. It states assumptions in the note and carries on.
 3. **Write the note.** The report is the note. Write it to `design/research/YYYY-MM-DD-<slug>.md`, with today's date and a short kebab-case slug of the topic, creating the folder if needed. The researcher never writes the file.
-4. **Update the records.** Set the item to `done` and delete its `Note:`. Follow-ups the note names become new items (IDs from `Next IDs`, then bump it). The note doesn't change the GDD, `design/decisions.md` or Open Questions.
+4. **Update the records.** Set the item to `done` and delete its `Note:`. Follow-ups the note names become new items (IDs from `Next IDs`, then bump it), filed `proposed`. The note doesn't change the GDD, `design/decisions.md` or Open Questions.
 5. **Informs.** When the item has `Informs: Q<n>`, say that Q<n> is ready for a design call, and offer a design session with the note as input. The question stays in Open Questions until the human decides, and tasks that need the decision stay gated by it.
 6. **Escalate** a note that says the question needs more than its size allows: rerun it once on the next size's model, set on the launch as section 3 says, and label the item `M (escalated from S)`. An `XL` note that says so comes to the human.
 7. **Commit** the note and the records as step 7 describes.
@@ -97,7 +98,7 @@ Repeat steps 1-7 for each item, skipping `human` items as step 1 does. Report on
 
 A finished research item doesn't stop the run: it goes on with the next candidate.
 
-End with the list of items done, a stories validation if Pick step 4 found one due, the stories drafted for items that had none (for the human to confirm), the questions that research has made ready for a design call, and what's next.
+Note the commit the run starts from (`git rev-parse --short HEAD`) when it starts. End with the list of items done, a stories validation if Pick step 4 found one due, the stories drafted for items that had none (for the human to confirm), each record written with its approval and every `proposed` item the run filed (for the human to approve or drop), both from `bash tools/records.sh report <the commit the run started from>`, the questions that research has made ready for a design call, and what's next.
 
 ## Stopping partway through
 If you must stop before the item is done, add `- Note: <where it stands, what's next>` to the item.

@@ -4,9 +4,63 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T54 · B8 · R1
+**Next IDs:** T60 · B11 · R1
 
 ## Queue
+
+### B10 · An upgrade adds a second heading to .gitignore and .gitattributes · done · XS · agent · low
+- Touches: install.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: upgrade a game whose `.gitignore` has the `# Godot Director` lines to a version that adds one → expected: the line goes under the existing heading / actual: a second heading was added
+- GDD: (none)
+- Source: Director-Driven-Development B87
+
+### B9 · Onboarding makes director/ in a way the guards refuse once they are loaded · done · S · agent · low
+- Touches: install.sh, ONBOARDING.md, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: run onboarding in a game whose hooks are already loaded and that has no `director/` → expected: the folder and its README are made / actual: the command guard and the file guard refuse both
+- GDD: (none)
+- Source: Director-Driven-Development B85
+
+### B8 · A write inside a substitution gets past the guards of director/ and .git · done · M · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the guard `echo $(rm director/notes.md)` or `echo $(cp x .git/config)` → expected: refused, as without the substitution / actual: it passed
+- GDD: (none)
+- Source: Director-Driven-Development B89
+
+### T59 · One onboarding for Claude Code and OpenClaw · done · M · agent
+- Touches: ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: onboarding detects the assistants, has the user confirm them, and ends when the doctor finds nothing to fix (check) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T370
+
+### T58 · The builder, the reviewer and the researcher as OpenClaw agents, a doctor and a model test · done · M · agent
+- Touches: framework/.openclaw/setup.mjs (new), framework/.openclaw/doctor.mjs (new), framework/.openclaw/qualify.mjs (new), framework/.openclaw/openclaw.mjs (new), framework/.openclaw/plugin/core.js, framework/.godot-director/rules.md, framework/.godot-director/procedures/design.md, framework/.godot-director/procedures/next-task.md, framework/.godot-director/procedures/refresh-model-sizing.md, project/AGENTS.md, tests/openclaw-scripts.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup makes the builder, the reviewer and the researcher as OpenClaw agents, and the last two can't write (test) · the doctor names each problem with its fix, Godot itself included, and tests a model on this framework's own procedures; a model that fails can't change files unless the user overrides it (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T369
+
+### T57 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
+- Touches: install.sh, framework/.openclaw/plugin/ (new), tests/openclaw-plugin.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: `install.sh --tools` takes `claude`, `openclaw`, both or `none`, an upgrade keeps the choice, and the OpenClaw skills, guards and roles are copies of their one source (test) · in a Godot Director project the plugin gives a session `AGENTS.md`, the rules and the skill triggers, runs the same guard scripts, a guard that can't run blocking the call, and records a typed approval of the owner's only (test) · it leaves other projects alone, those of App Director and SaaSAllTheThings included (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T368
+
+### T56 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, framework/.godot-director/rules.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: a push to main, a tag, a GitHub release and a change of git's settings each ask the director first, and reading them or pushing another branch doesn't (test) · a shell command that writes, moves or deletes in `director/` is blocked, also for a project in Windows' temp folder, and reading there passes (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T367
+
+### T55 · `proposed` items, and the procedures write records through the approved summary · done · M · agent
+- Touches: framework/.godot-director/rules.md, framework/.godot-director/tasks.md, framework/.godot-director/procedures/, framework/.claude/agents/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an item the assistant files by itself is `proposed` and no procedure picks it, with the bugs rule and its setting (check) · every procedure that writes records from a conversation registers a summary, shows its lines and waits for the approval (check) · the CHANGELOG has the upgrade steps and the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T366
+
+### T54 · A commit gate for records and the director's approval · done · L · agent
+- Touches: framework/tools/records.sh (new), framework/.githooks/pre-commit, framework/.githooks/commit-msg (new), framework/.claude/hooks/record-approval.sh (new), framework/.claude/hooks/record-watch.sh (new), framework/.claude/hooks/record-paths.sh (new), framework/.claude/hooks/guard-protected.sh, framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, framework/tools/setup-clone.sh, project/tools/check.cfg, examples/market-day/.gitignore, examples/market-day/tools/check.cfg, install.sh, selftest.sh, README.md, ONBOARDING.md, CHANGELOG.md, TASKS.md
+- Done when: a commit that changes the GDD, the decisions, a confirmed user story where the game keeps them, or an item's status or outcomes is refused unless the director approved a summary with exactly those lines (test) · only a message that is nothing but an approval word, or the question dialog's Approve option, records an approval, and any other message withdraws one that isn't committed yet (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T365
 
 ### B7 · Staging a new file changes the check's fingerprint and the import fingerprint · done · S · agent · med
 - Touches: framework/tools/check.sh, framework/tools/autoplay.sh, framework/tools/ui_capture.sh, selftest.sh, CHANGELOG.md, TASKS.md
