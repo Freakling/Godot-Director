@@ -4,9 +4,27 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T60 · B8 · R1
+**Next IDs:** T60 · B11 · R1
 
 ## Queue
+
+### B10 · An upgrade adds a second heading to .gitignore and .gitattributes · done · XS · agent · low
+- Touches: install.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: upgrade a game whose `.gitignore` has the `# Godot Director` lines to a version that adds one → expected: the line goes under the existing heading / actual: a second heading was added
+- GDD: (none)
+- Source: Director-Driven-Development B87
+
+### B9 · Onboarding makes director/ in a way the guards refuse once they are loaded · done · S · agent · low
+- Touches: install.sh, ONBOARDING.md, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: run onboarding in a game whose hooks are already loaded and that has no `director/` → expected: the folder and its README are made / actual: the command guard and the file guard refuse both
+- GDD: (none)
+- Source: Director-Driven-Development B85
+
+### B8 · A write inside a substitution gets past the guards of director/ and .git · done · M · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the guard `echo $(rm director/notes.md)` or `echo $(cp x .git/config)` → expected: refused, as without the substitution / actual: it passed
+- GDD: (none)
+- Source: Director-Driven-Development B89
 
 ### T59 · One onboarding for Claude Code and OpenClaw · done · M · agent
 - Touches: ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md

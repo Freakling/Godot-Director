@@ -3,11 +3,15 @@
 #
 #   bash /path/to/Godot-Director/install.sh [--tools claude,openclaw|none] [--force] [project folder]
 #   bash /path/to/Godot-Director/install.sh --detect [project folder]
+#   bash /path/to/Godot-Director/install.sh --director|--director-ui [project folder]
 #
 # The project folder defaults to the current one and must be the root of a git repository
 # (--force skips that check). --tools picks the assistant adapters: `claude` (the default), `openclaw`,
 # both with a comma between them, or `none` for the tool-neutral core only. An upgrade without it keeps
 # the choice of the earlier install. --detect installs nothing: it says which assistants it finds here.
+# --director installs nothing either: it makes director/, the human's folder, and its README.md where they are
+# missing (--director-ui: director/ui/ and an empty director/.gdignore too), and never changes or removes anything
+# there. Onboarding runs it, since the guards refuse an assistant's own writes in director/.
 #
 # - framework/ is framework-owned and is copied on every run. A file you changed locally stays as
 #   it is. If this version changes that file too, the new version is written next to it as
@@ -44,7 +48,7 @@ nl='
 '
 known_tools="claude openclaw"
 
-tools=""; force=0; target="."; detect=0
+tools=""; force=0; target="."; detect=0; director=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --tools)
@@ -53,7 +57,9 @@ while [ "$#" -gt 0 ]; do
     --tools=*) tools="${1#--tools=}"; shift ;;
     --force) force=1; shift ;;
     --detect) detect=1; shift ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    --director) director="${director:-folder}"; shift ;;
+    --director-ui) director=ui; shift ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) target="$1"; shift ;;
   esac
 done
@@ -76,6 +82,24 @@ fi
 if [ "$src" = "$dest" ]; then
   echo "install: give the game project's folder, not the Godot Director folder." >&2
   exit 1
+fi
+if [ -n "$director" ]; then
+  # Only what is missing is made: whatever is there, a link included, stays as it is.
+  made=""
+  if [ ! -e "$dest/director" ] && [ ! -L "$dest/director" ]; then mkdir "$dest/director"; made="$made director/"; fi
+  [ -d "$dest/director" ] || { echo "install: $dest/director is not a folder, so nothing was made there." >&2; exit 1; }
+  if [ ! -e "$dest/director/README.md" ] && [ ! -L "$dest/director/README.md" ]; then
+    printf '%s\n' '# director/' '' \
+      'This is your own workspace: reference art, sketches, audio and notes.' \
+      'The AI assistant reads files here for context, and never creates, changes or deletes anything in it.' > "$dest/director/README.md"
+    made="$made director/README.md"
+  fi
+  if [ "$director" = ui ]; then
+    if [ ! -e "$dest/director/ui" ] && [ ! -L "$dest/director/ui" ]; then mkdir "$dest/director/ui"; made="$made director/ui/"; fi
+    if [ ! -e "$dest/director/.gdignore" ] && [ ! -L "$dest/director/.gdignore" ]; then : > "$dest/director/.gdignore"; made="$made director/.gdignore"; fi
+  fi
+  if [ -n "$made" ]; then echo "Godot Director made in $dest:$made"; else echo "Godot Director made nothing in $dest: director/ is already there."; fi
+  exit 0
 fi
 command -v git >/dev/null 2>&1 || { echo "install: git is required." >&2; exit 1; }
 if [ "$force" -eq 0 ]; then
@@ -341,20 +365,41 @@ done
 if [ "$#" -gt 0 ]; then chmod +x "$@"; fi
 
 # --- .gitignore / .gitattributes ------------------------------------------------------------------
-ensure_lines() { # ensure_lines <file> <line>…
-  local file="$1" line content added=0
+# ensure_lines <file> <line>...: adds the lines the file lacks. When the file has an "# Godot Director"
+# heading, they go directly after the last line of its block (the block runs to the next blank line or
+# comment line), so an upgrade doesn't write a second heading. Otherwise the heading and the lines go
+# at the end.
+ensure_lines() {
+  local file="$1" line content
   shift
   [ -f "$file" ] || : > "$file"
   content="$(tr -d '\r' < "$file")"
+  : > "$tmp/missing"
   for line in "$@"; do
     case "$nl$content$nl" in *"$nl$line$nl"*) continue ;; esac
-    if [ "$added" -eq 0 ]; then
+    printf '%s\n' "$line" >> "$tmp/missing"
+  done
+  [ -s "$tmp/missing" ] || return 0
+  case "$nl$content$nl" in
+    *"$nl# Godot Director$nl"*)
+      awk -v missing="$tmp/missing" '
+        BEGIN { while ((getline text < missing) > 0) add = add text "\n" }
+        {
+          bare = $0; sub(/\r$/, "", bare)
+          if (inblock && (bare ~ /^[[:space:]]*$/ || bare ~ /^#/)) { printf "%s", add; inblock = 0; done = 1 }
+          print
+          if (!done && bare == "# Godot Director") inblock = 1
+        }
+        END { if (inblock) printf "%s", add }
+      ' "$file" > "$tmp/edited"
+      cat "$tmp/edited" > "$file"
+      ;;
+    *)
       if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then echo >> "$file"; fi
       echo "# Godot Director" >> "$file"
-      added=1
-    fi
-    echo "$line" >> "$file"
-  done
+      cat "$tmp/missing" >> "$file"
+      ;;
+  esac
 }
 ensure_lines "$dest/.gitignore" ".godot/" "/tools/godot_bin.local" "/.claude/settings.local.json" "*.gdir-new" "/builds/" "/design/ui/captures/" \
   "/playtesting/autoplay/" "/.godot-director/state/"

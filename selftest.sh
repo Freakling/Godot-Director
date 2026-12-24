@@ -1282,6 +1282,22 @@ fi
 grep -q "Market Day" AGENTS.md && ok "keeps the project's own files" || bad "keeps the project's own files"
 [ -z "$(git status --porcelain)" ] && ok "adds no duplicate .gitignore/.gitattributes lines" || bad "adds no duplicate lines" "$(git status --porcelain)"
 out="$(bash "$src/install.sh" . 2>&1)"; expect_output "a second run changes nothing" "0 new, 0 updated" "$out"
+# A line an upgrade adds goes under the heading the file has: no second heading (B87).
+headed="$work/headed-app"; new_repo "$headed"
+printf '# Godot Director\n.godot/\n\n# mine\nfoo\n' > "$headed/.gitignore"
+printf '# Godot Director\r\n*.sh text eol=lf\r\n\r\n# mine\r\n*.png binary\r\n' > "$headed/.gitattributes"
+out="$(bash "$src/install.sh" "$headed" 2>&1)"; expect_status "installs over a .gitignore and .gitattributes that have the heading" 0 $? "$out"
+headed_bad=""
+for f in .gitignore .gitattributes; do
+  [ "$(tr -d '\r' < "$headed/$f" | grep -cxF '# Godot Director')" = 1 ] || headed_bad="$headed_bad $f: not one heading;"
+done
+[ "$(tr -d '\r' < "$headed/.gitignore" | sed -n '/^$/,$p')" = "
+# mine
+foo" ] && sed -n '1,/^$/p' "$headed/.gitignore" | grep -qxF '/builds/' || headed_bad="$headed_bad .gitignore: the lines aren't under the heading;"
+[ "$(tr -d '\r' < "$headed/.gitattributes" | tail -n 2)" = "# mine
+*.png binary" ] || headed_bad="$headed_bad .gitattributes: the lines aren't under the heading;"
+[ -z "$headed_bad" ] && ok "an upgrade adds its lines under the heading that is there" \
+  || bad "an upgrade adds its lines under the heading that is there" "$headed_bad$nl$(cat "$headed/.gitignore" "$headed/.gitattributes")"
 
 echo "# my own note" >> .godot-director/procedures/prune.md
 out="$(bash "$src/install.sh" . 2>&1)"
@@ -1613,6 +1629,23 @@ out="$(HOME="$work" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="/usr/bin:/bin" 
 expect_output "it says when an assistant isn't there" "^openclaw: no$" "$out"
 # --tools picks the assistant adapters. OpenClaw's skills are copies of the Claude ones, made by the installer.
 tools_game="$work/tools-both"; new_repo "$tools_game"
+# B85: --director makes director/ and its README for onboarding, only where they are missing, and installs nothing. The guards let its
+# command through, exactly as ONBOARDING.md writes it (the assistant's own writes there are refused).
+dir_app="$work/director-app"; mkdir -p "$dir_app"
+out="$(bash "$src/install.sh" --director "$dir_app" 2>&1)"; expect_status "makes director/ without installing" 0 $? "$out"
+[ -s "$dir_app/director/README.md" ] && [ ! -e "$dir_app/director/ui" ] && [ ! -e "$dir_app/director/.gdignore" ] && [ "$(ls -A "$dir_app")" = director ] \
+  && ok "--director makes director/ and its README, and nothing else" || bad "--director makes director/ and its README, and nothing else" "$(ls -AR "$dir_app")"
+echo "my own" > "$dir_app/director/README.md"; echo sketch > "$dir_app/director/notes.md"
+out="$(cd "$dir_app" && bash "$src/install.sh" --director-ui . 2>&1)"; expect_status "adds director/ui/ when asked" 0 $? "$out"
+[ -d "$dir_app/director/ui" ] && [ -f "$dir_app/director/.gdignore" ] && [ ! -s "$dir_app/director/.gdignore" ] && [ "$(cat "$dir_app/director/README.md" "$dir_app/director/notes.md")" = "my own
+sketch" ] && ok "--director-ui adds director/ui/ and .gdignore and leaves what is in director/" || bad "--director-ui adds director/ui/ and .gdignore and leaves what is in director/" "$(ls -AR "$dir_app")"
+b85=""
+for c in "$(grep -o 'bash "\$GDIR/install\.sh" --director \.' "$src/ONBOARDING.md" | head -n 1)" "$(grep -o 'bash "\$GDIR/install\.sh" --director-ui \.' "$src/ONBOARDING.md" | head -n 1)"; do
+  [ -n "$c" ] || { b85="$b85; ONBOARDING.md lacks a command"; continue; }
+  c="${c//\"/\\\"}"
+  o="$(cd "$dir_app" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$src/framework/.claude/hooks/guard-git.sh" 2>&1)" && [ -z "$o" ] || b85="$b85; $c: $o"
+done
+[ -z "$b85" ] && ok "the command guard passes ONBOARDING.md's commands that make director/" || bad "the command guard passes ONBOARDING.md's commands that make director/" "$b85"
 out="$(bash "$src/install.sh" --tools claude,openclaw "$tools_game" 2>&1)"; expect_status "installs for Claude Code and OpenClaw" 0 $? "$out"
 [ -f "$tools_game/.claude/settings.json" ] && [ -f "$tools_game/CLAUDE.md" ] && diff -r "$src/framework/.claude/skills" "$tools_game/.agents/skills" >/dev/null \
   && ok "both adapters are there, and .agents/skills is the same as the Claude skills" \
@@ -9500,6 +9533,19 @@ for c in 'cat .git/config' 'cp .git/hooks/pre-commit src/' 'ls .git/hooks' 'grep
   'bash tools/setup-clone.sh' 'rm .gitignore' 'cp x .github/workflows/a.yml' 'echo x > .gitattributes' 'rm -r .githooks/old' 'cp x sub/repo.git' "find . -path ./.git -prune -o -name '*.tmp' -delete" "find . -name '*.tmp' -not -path './.git/*' -delete" \
   "sed -i 's/.git/x/' src/a" 'rsync -a src/ ../copy --exclude .git' 'echo /Godot-Director/ >> .git/info/exclude'; do asks_case pass "$dir" "$c"; done
 for c in 'Copy-Item x .git\hooks\pre-commit' 'Set-Content -Path .git/config -Value y' 'Remove-Item .GIT/hooks/pre-commit' "'x' > .git\\config"; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+# B89: a command inside a substitution writes as it does alone, so those rules read it too: $( ), backticks, <( ), nested and in double
+# quotes, in an assignment and after a cd. A read in one passes, and so does a message or single-quoted text that only names a write.
+for c in 'echo $(rm director/notes.md)' 'echo $(cp x .git/config)' 'x=$(rm director/notes.md)' 'echo `rm director/notes.md`' 'cat <(rm director/notes.md)' 'echo "a $(cp x .git/config) b"' \
+  'echo $(echo $(rm director/notes.md))' 'echo $(echo "$(rm director/notes.md)")' 'echo $(echo `touch .git/x`)' 'echo `echo \`rm director/notes.md\``' 'echo $(echo a > director/notes.md)' \
+  'cd director && echo $(rm notes.md)' 'cd director && x=$(touch new)' 'echo $(cd director && touch new)' "echo \$(bash -c 'rm director/notes.md')" 'timeout 60 echo $(mv director/a b)' \
+  $'cat <<EOF\n$(rm director/notes.md)\nEOF' $'bash <<\'EOF\'\necho $(rm director/notes.md)\nEOF' 'git status && echo $(rm director/notes.md)'; do asks_case 'exit 2' "$dir" "$c"; done
+for c in 'echo $(cat director/notes.md)' 'x=$(ls director)' 'echo $(git rev-parse HEAD)' 'x=$(cat .git/config); echo "$x"' "echo '\$(rm director/notes.md)'" 'echo \$(rm director/notes.md)' 'echo ok # $(rm director/notes.md)' \
+  'git commit -m "docs: rm director/x in a substitution is blocked"' $'git commit -F - <<\'EOF\'\nfix: echo $(rm director/notes.md)\nEOF' $'git commit -m "$(cat <<\'EOF\'\nfix: `rm director/x` and $(cp x .git/config)\nEOF\n)"' \
+  $'cat > notes.md <<\'EOF\'\necho $(rm director/notes.md)\nEOF' 'cp "$(cat director/list)" out.txt' 'cd director && cd .. && echo $(rm src/a)'; do asks_case pass "$dir" "$c"; done
+for c in 'Write-Output $(Remove-Item director/notes.md)' 'Write-Output (Remove-Item director/notes.md)' '$x = @(Remove-Item director/notes.md)' 'Write-Output "a $(Set-Content .git/config x)"'; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+for c in 'Write-Output (Get-Content director/notes.md)' "Write-Host ('del director/x')" '$x = (Get-ChildItem director).Count' 'if (Test-Path director/x) { Write-Output yes }' \
+  $'@\'\nvar a = f(1)\n# it\'s (rm director/x)\n\'@ | Set-Content src/a.gd; Get-ChildItem director'; do asks_case pass "$dir" "$c" PowerShell; done
+wait
 # A release to production asks; a dry run and UAT don't.
 for c in 'bash tools/release.sh production' 'bash tools/release.sh production Web' './tools/release.sh production' 'timeout 240 bash tools/release.sh production' 'cd tools && bash ./release.sh production' 'bash -x tools/release.sh "production"' \
   'git status && bash tools/release.sh production | tee log' 'bash -c "bash tools/release.sh production"' 'bash tools/release.sh "$STAGE"'; do asks_case ask "$dir" "$c"; done

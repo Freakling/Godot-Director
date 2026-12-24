@@ -4,6 +4,12 @@ Each entry lists what changed. **Upgrade steps** at the end of an entry cover bo
 
 ## Unreleased
 
+- **A write inside a substitution no longer gets past `director/` and `.git`.** `echo $(rm director/notes.md)`, a backtick span, `<(...)`, nested ones, also in double quotes or an assignment, and PowerShell's `(...)` and `@(...)`, are refused as the same command alone is. Reading inside one still passes, and so does a message or single-quoted text that only names a write. A command that names `director/` or `.git`, or removes or moves files, and holds more than about 60 substitutions is refused.
+  - **Upgrade steps:** none in Claude Code. With OpenClaw, install the plugin again, since it holds copies of the guard scripts: run `node .openclaw/setup.mjs --apply`, then `openclaw gateway restart`.
+- **Onboarding can make `director/` with the guards loaded.** `install.sh --director` makes `director/` and its `README.md`, and `--director-ui` adds `director/ui/` and an empty `director/.gdignore`, only where they are missing; nothing there is changed or removed. Onboarding runs it instead of writing there itself.
+  - **Upgrade steps:** none.
+- **An upgrade writes no second `# Godot Director` heading.** A line it adds to `.gitignore` or `.gitattributes` goes under the heading that is there.
+  - **Upgrade steps:** none. A second heading an earlier upgrade added can stay, or you merge the two blocks by hand.
 - **You choose which assistants Godot Director installs for.** `install.sh --tools` takes `claude` (the default), `openclaw`, both with a comma between them, or `none` for the tool-neutral core only. For OpenClaw it copies the skills to `.agents/skills`, where OpenClaw finds them in the agent's working folder; they are the Claude Code skills, copied at each install, so there is one source to keep. The manifest records the choice, and an upgrade keeps it. Running the installer with another choice removes the adapter you no longer use, except files you changed. `install.sh --detect` says which assistants it finds on the machine, and installs nothing.
   - **Upgrade steps:** none; a game installed before this keeps the Claude Code adapter. To add OpenClaw, run `install.sh --tools claude,openclaw .`.
 - **One onboarding for Claude Code and OpenClaw.** It detects the assistants (`install.sh --detect`) and has you confirm them. For OpenClaw it asks whether to print the config commands or apply them, tests the models, and ends when the doctor finds nothing to fix. The README says what is tested: Claude Code, and OpenClaw on Windows.

@@ -197,7 +197,7 @@ For each area below, state the default and ask the human whether they want to ow
 
 ### Designing screens by drawing
 Ask once, in the UI row of the table above: do they want to design screens by drawing over screenshots of the running game (`/ui-design`; free Excalidraw, no account)?
-- **Yes:** the row becomes `director designs (director/ui/), agent builds`, with the same placeholder. Offer `director/` (below) with `director/ui/` and an empty `director/.gdignore`, and tell them the loop: `/ui-design capture` writes a starter drawing per screen, they draw and save it as `director/ui/<screen>.excalidraw`, and `/ui-design process <screen>` turns it into the screen's spec.
+- **Yes:** the row becomes `director designs (director/ui/), agent builds`, with the same placeholder. Offer `director/` (below) with `director/ui/` and an empty `director/.gdignore` (the `--director-ui` command there), and tell them the loop: `/ui-design capture` writes a starter drawing per screen, they draw and save it as `director/ui/<screen>.excalidraw`, and `/ui-design process <screen>` turns it into the screen's spec.
 - **No:** the row stays `agent` and nothing else changes. Capture, the layout lint and the catalog still work. No open question and no item is added: drawing is optional, never a prerequisite.
 
 For a new game, the catalog (`tools/ui_screens.gd`) starts with the main scene; the Layout table in AGENTS.md lists `design/ui/`. A new game starts with the layout lint in the check on (`tools/ui_capture.cfg` › `[lint]` `check_in_check=true`, `enforce=["*"]`).
@@ -206,10 +206,10 @@ For a new game, the catalog (`tools/ui_screens.gd`) starts with the main scene; 
 If the human owns any area, or wants a space the agent will never touch, offer to create `director/`. The agent reads files there for context (reference art, sketches, audio, notes) but never creates, modifies or deletes anything inside it.
 
 If they want it:
-1. Create `director/` and `director/README.md` explaining what it is and that the agent won't touch it.
+1. Run `bash "$GDIR/install.sh" --director .`. It makes `director/` and a `director/README.md` that says what the folder is and that the agent won't touch it, only where they're missing. Don't make them with your own tools: the guards refuse an assistant's writes in `director/`.
 2. Ask whether to gitignore it (for large binary assets) or commit it (for design docs and notes). Update `.gitignore` accordingly.
 3. Add a row to AGENTS.md › Ownership: `director/: human's workspace, read-only for the agent`.
-4. If they want to design screens by drawing over screenshots (`/ui-design`), also create `director/ui/` and an empty `director/.gdignore`, so the editor doesn't import the PNGs they export there.
+4. If they want to design screens by drawing over screenshots (`/ui-design`), also run `bash "$GDIR/install.sh" --director-ui .`, which adds `director/ui/` and an empty `director/.gdignore`, so the editor doesn't import the PNGs they export there.
 
 ### Workflow defaults
 - Commits: the agent proposes and the human approves. Pushes happen when the human asks, or never if there's no remote.
