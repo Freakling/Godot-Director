@@ -44,7 +44,7 @@ Run `bash "$GDIR/install.sh" --tools <claude|none> .` for a first install. For a
   > - **Full**: does everything fast does, then re-checks all project files against the current standards; same thoroughness as a fresh install of this version. Choose this after many versions have accumulated, for a new machine or contributor, or when you want a complete review.
 
   Then:
-  1. Read the entries in `$GDIR/CHANGELOG.md` newer than the old version (the install report names it). Carry out each **Upgrade steps** section in order. From 2.x that includes 3.0.0.
+  1. Read the entries in `$GDIR/CHANGELOG.md` newer than the old version (the install report names it). Carry out each **Upgrade steps** section in order. From 2.x that includes 3.0.0. A change to the GDD, the decisions, the items or the `[records]` and `[approval]` settings made during an upgrade is a record change like any other: it goes through an approved summary (`.godot-director/procedures/design.md` › Summary and approval). In Claude Code the hook wiring is read when a session starts, so the approval hook works from the next session after the upgrade; until then the human approves with `bash tools/records.sh approve <id>` in their own terminal.
   2. If full, carry out steps 4-8.
   3. Run step 3 only if `bash tools/check.sh` exits 3 (fast) or run it again now (full).
   4. **Screens.** Run `bash tools/ui_capture.sh --missing` (the Screens checks of `.godot-director/procedures/align.md`) and tell the human which screens the catalog doesn't cover yet. It lists them; it never fails the upgrade. Offer to add the entries now or leave them for the next item that touches a screen. An upgrade keeps the game's own `AGENTS.md` and `tools/check.cfg`, and the installer writes a new `tools/ui_capture.cfg` with the layout lint in the check off (`check_in_check=false`, `enforce=[]`); tell the human they can turn it on a screen at a time, in `enforce`, once the screen's capture is lint-clean.
@@ -56,7 +56,7 @@ Run `bash tools/setup-clone.sh --skip-hook`, adding the Godot path if the human 
 
 gitleaks is optional and recommended: with it on the PATH, the check and the pre-commit hook scan for secrets, and without it they print a note and go on. If `command -v gitleaks` finds nothing, tell the human it's worth installing (`winget install gitleaks`, `brew install gitleaks`, or https://github.com/gitleaks/gitleaks#installing) and carry on; never stop for it. (A prototype is the one place that needs it, since its commits skip the check and the scan is their only gate: `/prototype` says so when it is missing.)
 
-Then run `bash tools/check.sh` once and keep the result. An existing game often fails at first; that's information, not a blocker. The pre-commit and pre-push hooks are installed at the very end (step 9), so the install commit isn't blocked.
+Then run `bash tools/check.sh` once and keep the result. An existing game often fails at first; that's information, not a blocker. The git hooks are installed at the very end (step 9), so the install commit isn't blocked.
 
 ## 4. Scan the project (read only)
 - `project.godot`: name, `config/features` (the Godot version), autoloads, main scene, renderer, and window/stretch settings.
@@ -244,11 +244,11 @@ If the loops aren't decided yet, leave the placeholders, and add an agent item "
 4. List every file created, changed or deleted (`git status`). That includes the `.uid` files Godot 4.4+ creates next to scripts, among them `tools/check.gd.uid`.
 5. **Commit it all in one commit, after the human approves it and the fixes listed in step 3.**
    - Stage everything: `git add -A -- <those files>`.
-   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/pre-push`, plus `.claude/hooks/*.sh`.
+   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/pre-push .githooks/commit-msg`, plus `.claude/hooks/*.sh`.
    - Use the message `chore: install Godot Director <version>` (or `migrate to` / `upgrade to`). The body names the mode and anything you inferred.
-6. **The pre-commit and pre-push hooks.**
-   - If the check passes, run `bash tools/setup-clone.sh`, which installs both.
-   - If the check fails, leave the hooks off and add an item: "Install the pre-commit and pre-push hooks once the check passes (`bash tools/setup-clone.sh`)".
+6. **The pre-commit, pre-push and commit-msg hooks.**
+   - If the check passes, run `bash tools/setup-clone.sh`, which installs all three.
+   - If the check fails, leave the hooks off and add an item: "Install the pre-commit, pre-push and commit-msg hooks once the check passes (`bash tools/setup-clone.sh`)".
    - If setup-clone exits 4, tell the human what it printed (an existing hook or `core.hooksPath` needs a manual line).
 7. **Manual install:** offer to delete the Godot Director folder from the game. Deleting it is recommended, since upgrades come from a fresh download or the plugin. If the human keeps it, leave it in `.git/info/exclude`.
 8. **Offer a "Development" section for the game's README:** clone, then `bash tools/setup-clone.sh`, then the commands.

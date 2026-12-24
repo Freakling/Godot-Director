@@ -312,7 +312,7 @@ ensure_lines() { # ensure_lines <file> <line>…
   done
 }
 ensure_lines "$dest/.gitignore" ".godot/" "/tools/godot_bin.local" "/.claude/settings.local.json" "*.gdir-new" "/builds/" "/design/ui/captures/" \
-  "/playtesting/autoplay/"
+  "/playtesting/autoplay/" "/.godot-director/state/"
 # LF everywhere Godot Director writes: bash can't run CRLF scripts, and upgrades compare contents.
 ensure_lines "$dest/.gitattributes" "*.sh text eol=lf" "/.githooks/** text eol=lf" "/.godot-director/** text eol=lf" \
   "/.claude/** text eol=lf" "/tools/check.gd text eol=lf" "/tools/test_case.gd text eol=lf" "/tools/ui_*.gd text eol=lf" \

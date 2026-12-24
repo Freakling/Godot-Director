@@ -159,13 +159,15 @@ your-game/
 ├── tools/autoplay.sh, autoplay*.gd  autoplay: plays the real game through the adapter, checks invariants, writes repros
 ├── tools/log_review.sh, .gd    log review: a play log into review.md and findings.json, with signatures
 ├── tools/dev_menu_base.gd      the dev menu: a tab per system with its actions and hidden values, and the play log's tail
-├── tools/setup-clone.sh        per clone: finds Godot, installs the pre-commit and pre-push hooks
+├── tools/records.sh            the records gate: a summary's exact lines, the human's approval of them, and the commit check
+├── tools/setup-clone.sh        per clone: finds Godot, installs the pre-commit, pre-push and commit-msg hooks
 ├── tools/prototype.sh          a prototype's git steps: its worktree, branch and notes; list, harvest, remove
 ├── tools/release.sh            runs the upload commands release.cfg names, per export preset
 ├── tools/stories.sh            whether the user stories are due for validation (says so when the game doesn't use them)
 ├── .godot-director/templates/  the release workflow, and the user stories file a game gets when it turns them on
-├── .githooks/pre-commit        runs the check before commits that touch code, scenes or data (not in a prototype), and scans every commit for secrets (with gitleaks; a prototype's commits need it)
+├── .githooks/pre-commit        runs the records gate on every commit (not in a prototype) and the check before commits that touch code, scenes or data (not in a prototype), and scans every commit for secrets (with gitleaks; a prototype's commits need it)
 ├── .githooks/pre-push          refuses to push a prototype's proto/ branch, or its commits under another name
+├── .githooks/commit-msg        asks a commit that carries approved record lines to name the approval (Approved: ...)
 ├── playtesting/README.md       how playtests and function checks work
 │
 │  Godot Director's, Claude Code adapter: updated on upgrade
