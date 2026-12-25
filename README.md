@@ -4,7 +4,7 @@
 
 **Make the game you designed, with AI doing the building and you staying the director.**
 
-A workflow for Godot projects, new or already in development. You decide the design, the balance and the priorities. The AI builds, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code, and on OpenClaw on Windows; other assistants are untested. Everything lives in your game's own git repository, apart from the plugin and settings OpenClaw needs.
+A workflow for Godot projects, new or already in development. You decide the design, the balance and the priorities. The AI builds, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code, and on OpenClaw on Windows; other assistants are untested. Everything lives in your game's own git repository, apart from what OpenClaw needs: a plugin, settings and folders for temporary files.
 
 ## Part of Director-Driven Development
 
@@ -64,7 +64,7 @@ Either way, onboarding works out whether this is a new game, an existing game, a
 3. agrees with you who owns what, and whether the game uses user stories;
 4. shows you a summary of the records it will write, and ends with one commit for you to approve.
 
-Onboarding detects your assistants and has you confirm them. With OpenClaw it then sets up the game's agents there ([With OpenClaw](#with-openclaw)). Afterwards, restart Claude Code so the new commands load. Each new clone of the game later needs one command: `bash tools/setup-clone.sh`.
+Onboarding detects your assistants and has you confirm them. With OpenClaw it then sets up the game's agents there, and shows you which programs they will use ([With OpenClaw](#with-openclaw)). Afterwards, restart Claude Code so the new commands load. Each new clone of the game later needs one command: `bash tools/setup-clone.sh`.
 
 **With another AI assistant:** tell onboarding, and it installs the tool-neutral core only (`--tools none`); you can also keep an adapter alongside. Your assistant reads `AGENTS.md`, which points it to `.godot-director/rules.md` and the procedures. The core is tool-neutral: rules, procedures, the check and the git hooks work the same everywhere. Fresh-context builds, the reviewer, model sizing and the hooks that block risky commands depend on your assistant supporting subagents and hooks.
 
@@ -78,7 +78,8 @@ Only Godot Director's own files are replaced, and your edits to them are kept. W
 ### With OpenClaw
 Only for games that OpenClaw works on. You say the same things as in Day to day below; the skills are the same ones.
 
-- **Setup:** onboarding runs `node .openclaw/setup.mjs`, which prints the config change and the commands (`--apply` runs them): it installs the Godot Director plugin and makes your agent with its builder, reviewer and researcher. You restart the gateway (`openclaw gateway restart`). Onboarding ends when `node .openclaw/doctor.mjs` finds nothing to fix.
+- **Setup:** onboarding runs `node .openclaw/setup.mjs`, which lists the programs the agents will use, such as Godot and Git, and prints the config change and the commands (`--apply` runs them): it installs the Godot Director plugin and makes your agent with its builder, reviewer and researcher. You restart the gateway (`openclaw gateway restart`). Onboarding ends when `node .openclaw/doctor.mjs` finds nothing to fix.
+- **Where files go:** OpenClaw gives each agent a folder of its own, called its workspace. Godot Director's agents work as they do in Claude Code: your game's git repository holds the game and all its records, and the workspace, outside the repository, holds only temporary files, such as a script the agent tries something with. Setup turns off OpenClaw's own instruction files and memory search (its way of looking up what an agent noted earlier) for these agents, so what is decided is written in your project and not remembered somewhere else. Your other OpenClaw agents stay as they are.
 - **Models:** each needs a context window of 64K tokens or more. `node .openclaw/doctor.mjs --models` tests whether a model can follow the procedures; one that doesn't pass can read and answer, not build, unless you let it (`--build-anyway <model>`).
 - **Approving a summary:** type an approval word, alone or with the id ("Approve S7"), in OpenClaw's own chat. A chat app may add text around your message; approve in a terminal then, `bash tools/records.sh approve <id>`.
 - **Upgrades:** after one, run `node .openclaw/setup.mjs --apply` and `openclaw gateway restart`, since OpenClaw holds its own copy of the plugin.
@@ -193,6 +194,7 @@ your-game/
 │  Godot Director's, OpenClaw adapter: updated on upgrade
 ├── .openclaw/setup.mjs         sets up the game's agents in OpenClaw: yours, the builder, the reviewer, the researcher
 ├── .openclaw/doctor.mjs        checks the setup and Godot, and tests whether a model can follow the procedures
+├── .openclaw/programs.mjs      finds the programs the workflow needs, such as Godot and Git
 ├── .openclaw/qualify.mjs       the model test's scenarios;  openclaw.mjs: how the scripts call OpenClaw
 ├── .openclaw/plugin/           gives sessions in the game the rules, runs the same guards and records your typed
 │                               approval of a summary; setup.mjs installs it into OpenClaw

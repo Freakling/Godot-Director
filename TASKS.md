@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T61 · B19 · R1
+**Next IDs:** T62 · B19 · R1
 
 ## Queue
+
+### T61 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · M · agent
+- Touches: framework/.openclaw/setup.mjs, framework/.openclaw/doctor.mjs, framework/.openclaw/openclaw.mjs, framework/.openclaw/programs.mjs, framework/.openclaw/plugin, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an agent is told that its workspace is for temporary files only and that nothing about the game is remembered outside the project, its OpenClaw instruction files and memory search are off, and setup lists and saves the folders of the programs it needs, Godot among them, which the doctor checks (test) · a real run in OpenClaw passes in a throwaway game (check) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T386
 
 ### B18 · A shell command can read a game's env files · done · S · agent · high
 - Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md

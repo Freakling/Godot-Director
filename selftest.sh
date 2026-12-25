@@ -872,7 +872,7 @@ for _t in 'install.sh" --detect .' '--tools <claude|openclaw|claude,openclaw|non
     'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
   grep -qF -- "$_t" "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md($_t)"
 done
-grep -qF "options([\"agent\", \"openclaw\"], [\"apply\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
+grep -qF "options([\"agent\", \"openclaw\", \"also\"], [\"apply\", \"workspaces\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
 grep -qF '"build-anyway", "openclaw"], ["models",' "$src/framework/.openclaw/doctor.mjs" && grep -qF 'All good' "$src/framework/.openclaw/doctor.mjs" || wired="$wired doctor.mjs(options)"
 for _t in 'Built and tested on Claude Code, and on OpenClaw on Windows' '.openclaw/plugin/' '.agents/skills/' '### With OpenClaw' 'Approve S7'; do
   grep -qF -- "$_t" "$src/README.md" || wired="$wired README.md($_t)"
@@ -1685,7 +1685,7 @@ else
 fi
 # setup.mjs, doctor.mjs and the model test come with the OpenClaw adapter, and an upgrade keeps them in step.
 _scripts=1
-for _g in openclaw setup doctor qualify; do
+for _g in openclaw programs setup doctor qualify; do
   cmp -s "$src/framework/.openclaw/$_g.mjs" "$claw_game/.openclaw/$_g.mjs" && grep -q "$(printf '\t').openclaw/$_g.mjs$" "$claw_game/.godot-director/manifest" || _scripts=0
 done
 [ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the doctor and the model test" || bad "OpenClaw gets the setup, the doctor and the model test" "$(ls -A "$claw_game/.openclaw" 2>&1)"

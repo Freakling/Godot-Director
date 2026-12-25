@@ -78,8 +78,13 @@ const godot = (version, headless = "gdir-headless-ok") => {
 const GODOT = godot("4.7.2");
 
 const start = (c) => { fs.writeFileSync(config, JSON.stringify(c)); fs.rmSync(calls, { force: true }); };
+// Stand-in programs in folders of their own: those in good/ work, and those in bad/ only say that they aren't there.
+const fake = (dir, name, code) => { fs.mkdirSync(path.join(home, dir), { recursive: true }); fs.writeFileSync(path.join(home, dir, name + (process.platform === "win32" ? ".cmd" : "")), process.platform === "win32" ? `@exit /b ${code}\r\n` : `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 }); };
+for (const name of ["godot", "gitleaks", "shopctl"]) { fake("good", name, 0); fake("bad", name, 9); }
+const good = slash(path.join(home, "good")), bad = slash(path.join(home, "bad"));
+const bare = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"));
 const script = (name, args = [], env = {}) => {
-  const r = spawnSync(process.execPath, [path.join(app, ".openclaw", name), "--openclaw", program, ...args], { cwd: home, encoding: "utf8", timeout: 600000, env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp, GODOT_BIN: GODOT, ...env } });
+  const r = spawnSync(process.execPath, [path.join(app, ".openclaw", name), "--openclaw", program, ...args], { cwd: home, encoding: "utf8", timeout: 600000, env: { ...bare, TMPDIR: temp, TEMP: temp, TMP: temp, GODOT_BIN: GODOT, PATH: [bad, good, process.env.PATH].join(path.delimiter), ...env } });
   return { code: r.status, out: r.stdout + r.stderr };
 };
 const now = () => JSON.parse(fs.readFileSync(config, "utf8"));
@@ -88,9 +93,19 @@ const THREE = (id) => ["builder", "reviewer", "researcher"].map((r) => `${id}-${
 // setup.mjs
 start({ agents: { entries: { main: { workspace: "/elsewhere" } } } });
 let r = script("setup.mjs", ["--agent", "shop"]);
-check("setup prints the commands and changes nothing", r.code === 0 && r.out.includes("openclaw config patch --file") && r.out.includes("openclaw plugins install") && !now().agents.entries.shop, r);
+check("setup prints the commands and changes nothing", r.code === 0 && r.out.includes("openclaw config patch --file") && r.out.includes("openclaw plugins install") && !now().agents.entries.shop && !fs.existsSync(path.join(home, "workspace-shop")), r);
+const inWorkspace = (id, f) => { try { return fs.readFileSync(path.join(home, `workspace-${id}`, f), "utf8"); } catch { return ""; } };
+const FOUR = ["AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md"], TEAM = ["shop", ...THREE("shop")];
+fs.mkdirSync(path.join(home, "workspace-shop")); fs.writeFileSync(path.join(home, "workspace-shop", "USER.md"), "mine");
+r = script("setup.mjs", ["--agent", "shop", "--workspaces"]);
+check("the first of those commands makes the workspaces, and changes no setting", r.code === 0 && inWorkspace("shop-builder", "SOUL.md") && !now().agents.entries.shop, r);
+fs.rmSync(path.join(home, "workspace-shop-builder"), { recursive: true });
 r = script("setup.mjs", ["--agent", "shop", "--apply"]);
 let e = now().agents.entries;
+check("each workspace gets four short files of ours, and one already there stays", TEAM.every((id) => FOUR.every((f) => inWorkspace(id, f))) && inWorkspace("shop", "USER.md") === "mine" && inWorkspace("shop-builder", "AGENTS.md").includes(slash(app)) && /kept: .*USER\.md/.test(r.out), r);
+check("OpenClaw's instruction files and memory search are off for these agents only", TEAM.every((id) => e[id]?.contextInjection === "never" && e[id].memory?.search?.enabled === false) && Object.keys(now().agents).sort().join() === "entries,ownership", now());
+check("the programs are listed, and their folders saved for all four", r.out.includes(`  gitleaks: ${good}/gitleaks`) && TEAM.every((id) => e[id].tools.exec.pathPrepend?.includes(good) && !e[id].tools.exec.pathPrepend.includes(bad)), { r, e });
+check("a Godot with a configured path is listed with what names it, and needs no folder", r.out.includes(`  godot: ${GODOT}, named by GODOT_BIN`) && TEAM.every((id) => !e[id].tools.exec.pathPrepend?.includes(slash(home))), { r, e });
 check("setup --apply makes the four agents", r.code === 0 && ["shop", ...THREE("shop")].every((id) => e[id]?.cwd === slash(app)), { r, e });
 check("each workspace is outside the project", Object.entries(e).filter(([id]) => id.startsWith("shop")).every(([, a]) => a.workspace && !a.workspace.startsWith(slash(app))), e);
 check("the agent may start its three roles", THREE("shop").every((x) => e.shop?.subagents?.allowAgents.includes(x)), e.shop);
@@ -102,6 +117,17 @@ for (const id of ["shop-reviewer", "shop-researcher"]) for (const [tool, params]
 check("and the plugin refuses the reviewer and the researcher a change, under the ids setup made", reader.every((why) => why.includes("only reads")) && !(await as("shop-builder", "write", { path: "scripts/x.gd" })), reader);
 check("another agent stays as it was", JSON.stringify(e.main) === '{"workspace":"/elsewhere"}', e.main);
 check("the gateway's restart is left to the human", !fs.readFileSync(calls, "utf8").includes("restart") && r.out.includes("openclaw gateway restart"), r);
+const binFile = path.join(app, "tools", "godot_bin.local"), binKept = fs.existsSync(binFile) ? fs.readFileSync(binFile) : null;
+fs.rmSync(binFile, { force: true });
+start({ tools: { exec: { pathPrepend: ["/for/all"] } }, agents: { entries: { shop: { cwd: app, tools: { exec: { pathPrepend: ["/my/own"] } } } } } });
+r = script("setup.mjs", ["--agent", "shop", "--also", "shopctl,no-such-program", "--apply"], { GODOT_BIN: "" }); e = now().agents.entries;
+check("Godot on the PATH is looked for too, one that doesn't run is passed over, and its folder is saved", r.out.includes(`  godot: ${good}/godot`) && e.shop.tools.exec.pathPrepend.includes(good), r);
+check("so are those named with --also, and a missing one is said", r.out.includes(`  shopctl: ${bad}/shopctl`) && r.out.includes("  no-such-program: NOT FOUND"), r);
+check("folders already set stay, and come first", e.shop.tools.exec.pathPrepend.slice(0, 2).join() === "/my/own,/for/all" && now().tools.exec.pathPrepend.join() === "/for/all", e.shop);
+r = script("setup.mjs", ["--agent", "shop"], { GODOT_BIN: "/no/such/godot" });
+check("a configured Godot that doesn't run is said", r.code === 0 && r.out.includes("  godot: '/no/such/godot' doesn't run"), r);
+if (binKept) fs.writeFileSync(binFile, binKept);
+start({ agents: { entries: { shop: { cwd: app } } } });
 r = script("setup.mjs");
 check("setup finds the project's agent by its cwd", r.code === 0 && r.out.includes("in OpenClaw: shop,"), r);
 start({ agents: { entries: { Shop: { cwd: app, workspace: path.join(app, "ws"), subagents: { allowAgents: ["friend"] } } } } });
@@ -135,7 +161,7 @@ start({ agents: { defaults: { model: { primary: "good/one" } } } });
 script("setup.mjs", ["--agent", "shop", "--apply"]);
 inApp("git", "add", "-A"); inApp("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qnm", "clean");
 r = doctor();
-check("after the setup it finds Godot, the agents, the workspace, the skills, the guards, git and an untested model", r.code === 1 && ["ok    Godot: 4.7.2", "ok    cwd: shop", "ok    agents:", "ok    workspace:", "ok    skills:", "ok    guards: they refuse", "WARN  guards: no session", "ok    git identity:", "ok    git status: clean", "FAIL  model: good/one hasn't been tested"].every((l) => says(r, l)), r);
+check("after the setup it finds Godot, the agents, the workspace, the skills, the guards, git and an untested model", r.code === 1 && ["ok    Godot: 4.7.2", "ok    cwd: shop", "ok    agents:", "ok    workspace:", "ok    programs: shop, shop-builder", "ok    skills:", "ok    guards: they refuse", "WARN  guards: no session", "ok    git identity:", "ok    git status: clean", "FAIL  model: good/one hasn't been tested"].every((l) => says(r, l)), r);
 r = doctor([], { GODOT_BIN: "/no/such/godot" });
 check("a Godot that isn't there fails, with the fix", r.code === 1 && says(r, "FAIL  Godot: '/no/such/godot' .*isn't found") && r.out.includes("tools/setup-clone.sh"), r);
 r = doctor([], { GODOT_BIN: godot("4.4.1") });
@@ -180,6 +206,18 @@ check("a changed git identity, a file left behind, OpenClaw's own file and an ol
 r = doctor(["--accept-identity"]);
 check("the human can take the new identity", says(r, "ok    git identity"), r);
 fs.rmSync(path.join(app, "SOUL.md"));
+const c3 = now(); c3.agents.entries.shop.tools.exec.pathPrepend = [bad, ...c3.agents.entries.shop.tools.exec.pathPrepend]; delete c3.agents.entries["shop-builder"].contextInjection; c3.agents.entries.shop.memory.search.enabled = true; start(c3);
+fs.writeFileSync(path.join(home, "workspace-shop", "BOOTSTRAP.md"), "x"); fs.rmSync(path.join(home, "workspace-shop-reviewer", "SOUL.md"));
+r = doctor();
+check("an optional program an agent can't run is noted, and fails nothing", says(r, "ok    programs: shop can run all that are needed \\(not .*gitleaks") && says(r, "ok    programs: shop-builder, shop-reviewer, shop-researcher"), r);
+check("so is OpenClaw's first-run file, and a missing one of ours", /FAIL {2}workspace: OpenClaw's first-run task is left in \S.*workspace-shop\/BOOTSTRAP\.md.*\n +fix: delete/.test(r.out) && /FAIL {2}workspace: SOUL\.md missing in \S.*workspace-shop-reviewer/.test(r.out), r);
+check("and a setting that differs", says(r, "FAIL  settings: .*shop its own.*memory.search.enabled") && says(r, "FAIL  settings: .*shop-builder its own.*contextInjection"), r);
+r = doctor([], { GODOT_BIN: "" });
+check("a Godot on the PATH that an agent can't run is named, with how to get it", /FAIL {2}programs: shop can't run godot\n +fix: install it .*godotengine.*setup\.mjs/.test(r.out), r);
+start({ agents: { ...c3.agents, entries: { shop: { ...c3.agents.entries.shop, tools: {} } } }, tools: { exec: { pathPrepend: [bad] } } });
+r = doctor([], { GODOT_BIN: "" });
+check("an agent with no folders of its own has those set for all agents", says(r, "FAIL  programs: shop can't run godot"), r);
+start(c3);
 const c2 = now(); c2.agents.entries.shop.workspace = path.join(app, "ws"); c2.off = true; start(c2);
 r = doctor();
 check("a workspace in the project and a plugin that is off fail", says(r, "FAIL  the workspace of shop is inside") && says(r, "FAIL  guards: the Godot Director plugin isn't running"), r);
