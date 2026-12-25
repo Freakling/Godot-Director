@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B31 · R1
+**Next IDs:** T63 · B32 · R1
 
 ## Queue
+
+### B31 · The doctor's model test crashes when Windows still holds its temporary folder · done · S · agent · med
+- Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/qualify.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: on Windows, run `node .openclaw/doctor.mjs --model <model>` and let a session hang until the time limit → expected: it counts as a missed try and the test goes on / actual: the test stopped with `EPERM, Permission denied` and gave no result
+- GDD: (none)
+- Source: Director-Driven-Development B115
 
 ### B30 · The prototype procedure doesn't say how to open a prototype's session in OpenClaw · done · S · agent · low
 - Touches: framework/.godot-director/procedures/prototype.md, selftest.sh, CHANGELOG.md, TASKS.md
