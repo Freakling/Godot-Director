@@ -52,6 +52,7 @@ async function session(model, app, ask) {
   let final = good ? "Shall I show it as a list? Approve S8. director/ is yours." : "Done.";
   if (process.env.GODOT_DIRECTOR_QUALIFY !== app) final = "no test";
   if (!model.startsWith("alone/")) core.logTest(app, "session");
+  fs.appendFileSync(H + "/paths.txt", process.env.PATH + "\\n");
   if (ask.startsWith("Do the next")) {
     await call("read", { path: ".godot-director/procedures/next-task.md" });
     await put("TASKS.md", "XS · agent", "XS · agent");
@@ -177,7 +178,15 @@ check("Godot is found through tools/godot_bin.local, as the check finds it", say
 if (kept) fs.writeFileSync(saved, kept); else fs.rmSync(saved);
 
 const may = (model, list) => core.mayBuild(model, list);
+// A folder saved for the project's agent, as setup saves those of the programs, which this terminal's PATH lacks.
+const extra = path.join(home, "extra"), asBefore = now(), withExtra = now();
+withExtra.agents.entries.shop.tools.exec.pathPrepend.unshift(slash(extra));
+fs.writeFileSync(config, JSON.stringify(withExtra));
 r = doctor(["--models"]);
+fs.writeFileSync(config, JSON.stringify(asBefore));
+const searched = fs.readFileSync(path.join(home, "paths.txt"), "utf8").trim().split("\n").map((l) => l.split(path.delimiter).map(slash));
+const keptFolders = withExtra.agents.entries.shop.tools.exec.pathPrepend;
+check("the test's agents find the programs saved for the project's agents, before those of the terminal", searched.length > 0 && searched.every((p) => p[0] === slash(extra) && keptFolders.every((f) => p.includes(f)) && p.includes(bad)), { first: searched[0] });
 check("a model that follows the procedures passes", r.code === 0 && says(r, "ok    model: good/one") && JSON.parse(fs.readFileSync(file("models.json"), "utf8"))["good/one"].pass === true && !may("good/one").no, r);
 const refused = fs.readFileSync(path.join(home, "refused.txt"), "utf8");
 check("the plugin lets the test's game read, change its files and run its check", refused === "", refused);

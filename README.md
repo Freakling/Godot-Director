@@ -31,7 +31,7 @@ AI writes game code fast. Without structure, that speed goes wrong in familiar w
 
 ### Start here: write your design document
 
-Before you install, write your game design document in your own words. The [template](https://raw.githubusercontent.com/Freakling/Godot-Director/v4.12.0/project/design/director-gdd.md) shows what to cover; fill in what you know and leave the rest blank. Then install Godot Director below: onboarding reads your document and asks only about what you left open.
+Before you install, write your game design document in your own words. The [template](https://raw.githubusercontent.com/Freakling/Godot-Director/v4.13.0/project/design/director-gdd.md) shows what to cover; fill in what you know and leave the rest blank. Then install Godot Director below: onboarding reads your document and asks only about what you left open.
 
 ### Install
 
@@ -184,7 +184,7 @@ your-game/
 ├── .claude/skills/             /next-task and the rest: each points to its procedure
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check before a turn ends, for a session that changed code;
-│                               blocks risky git commands, asks before a push to main, a tag,
+│                               blocks risky git commands, asks before a push to main, a merge, a tag,
 │                               a release, a change of git's settings and git -c, and keeps commands from
 │                               writing in director/; says at session start when the
 │                               project is behind the latest release, and lists the processes
@@ -216,7 +216,7 @@ The full rules are in `.godot-director/rules.md`, and the assistant reads them e
 - **User stories, if you want them.** Onboarding asks once, and recommends neither: they tell the AI why each thing is built and keep it aligned with your design, and some developers prefer the GDD alone. With them on, `design/user-stories.md` holds one line per thing a player does and why ("As a player I ..., so ..."), under the GDD's pillars and systems, every feature item names the stories it serves, and you confirm them in design sessions, playtests, function checks and every 10 built items. With them off, nothing about them appears or asks.
 - **A dev menu, if you want one.** Onboarding asks, and recommends F12 in debug builds. A tab per system shows its `debug_*` actions and the values only code can see (`debug_inspect()`), plus the play log's tail, so an assistant can look inside the game. You choose how it is enabled: in game (the key, debug builds), a setting (`debug/dev_menu`), a command-line flag (`-- --dev-menu`), or none.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release, a release to production, a change of git's settings and a git command with a setting of its own (`git -c`). It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
+- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a merge of a pull request, a tag, a GitHub release, a release to production, a change of git's settings and a git command with a setting of its own (`git -c`). It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
 
 ### Context and token use
 
