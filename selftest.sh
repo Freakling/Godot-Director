@@ -2629,28 +2629,73 @@ for cmd in \
 done
 guard_run
 guard_report "$git_fail" "the guard hook doesn't block every shell read of a credential store or command that prints a stored credential, or it blocks an ordinary read" "the guard hook blocks shell reads of the credential stores and the commands that print a stored credential, and passes ordinary reads"
+# The env files (B18): .env and .env.<suffix>, in any folder, spelling and case, by every reader the guard knows, in Bash and in
+# PowerShell. The templates (.env.example, .sample, .template, .dist) and names that only hold env pass, and so does a command
+# or a message that names the file without a reader before it.
+git_fail=""
+for reader in cat head tail less more strings type 'grep x' 'egrep x' 'fgrep -i x' 'rg x' 'sed -n p' 'awk 1' 'gawk "{print}"' sort uniq \
+    'cut -d= -f2' nl tac rev 'od -c' xxd 'hexdump -C' base64 'diff README.md' 'cmp README.md'; do
+  guard 2 "$reader .env.local"
+  guard 2 "$reader .env"
+  guard 0 "$reader .env.example"
+done
+for cmd in 'cat .env.production' 'cat ./.env.staging' 'cat "config/.env.test"' 'cat .env.development.local' 'cat .ENV.LOCAL' 'cat .env*' \
+    'cat README.md .env.local' 'tail -n 20 .env' 'cat < .env' 'cat .env.example; cat .env.local' 'cat .env.example .env.local' \
+    'cat C:\games\one\.env' '/bin/cat .env.local' '\cat .env.local' 'echo `cat .env.local`' 'echo "$(cat .env)"' 'git grep x .env' \
+    'grep -rn "\.env" docs/' "ca''t .env.local" 'c"a"t .env.local' "cat .en''v.local" 'c\at .env.local' 'cat .en\v.local' 'cat .env\.local' \
+    "\$'\\x63at' .env.local" "cat \$'\\x2eenv.local'" "bash -c 'cat .env.local'" 'bash -c "cat .env"' 'powershell -c "gc .env"' \
+    'cmd /c "type .env.local"' $'cd game\ncat .env.local' $'cat \\\n.env.local' $'cat\t.env' $'bash <<\'EOF\'\ncat .env.local\nEOF'; do
+  guard 2 "$cmd"
+done
+guard 2 'cat .env.local' Bash 'env file \(\.env'
+for reader in 'Get-Content' 'gc' 'type' 'GET-CONTENT' 'Select-String -Pattern x' 'sls x' 'Get-Content -Path' 'Get-Content -LiteralPath'; do
+  for target in .env.local .env '.env*' 'config\.env.production'; do guard 2 "$reader $target" PowerShell; done
+  guard 0 "$reader .env.example" PowerShell
+done
+for cmd in "[IO.File]::ReadAllText('.env.local')" '[System.IO.File]::ReadAllLines(".env")' '[IO.File]::OpenRead(".env")' \
+    '[System.IO.StreamReader]::new(".env")' 'New-Object -TypeName System.IO.StreamReader -ArgumentList .env.local' "& 'Get-Content' .env.local" \
+    'Get-Con`tent .env.local' 'Get-Content .env.example; Get-Content .env.local' 'type C:\x\.env' "bash -c 'c\\at .env.local'" \
+    'Write-Output "$(Get-Content .env)"'; do
+  guard 2 "$cmd" PowerShell
+done
+for cmd in 'cat config/.env.sample' 'cat .env.template .env.dist' "cat '.env.example'" 'cat .en\v.example' 'git status' 'git add .env.example' 'ls -la .env' \
+    'test -f .env.local' 'git check-ignore .env.local' 'cp .env.example .env' 'grep -rn env src' 'grep -rn "environment" scenes/' 'cat world.env' \
+    'sed -n 1,5p scenes/world_env.tscn' 'cat addons/x/env.gd' 'cat assets/sky.env.tres' 'cat .envrc.md' \
+    'grep -n "OS.get_environment" scripts/a.gd' 'git diff -- environments/' 'git commit -m "docs: .env.local stays on your machine"' \
+    'git commit -m "fix: keep .env out of git" -- .gitignore' $'cat README.md\necho .env' $'git commit -q -F - <<\'EOF\'\nfix: ignore .env and .env.local\nEOF'; do
+  guard 0 "$cmd"
+done
+for cmd in '[IO.File]::ReadAllText(".env.example")' 'Get-ChildItem .env' 'Test-Path .env.local' 'gc config/.env.sample' 'Get-Content scenes/world.env' \
+    'git commit -m "docs: .env.local stays on your machine"'; do
+  guard 0 "$cmd" PowerShell
+done
+guard_run
+guard_report "$git_fail" "the guard hook doesn't block every shell read of an env file, or it blocks a template or a command that reads none (B18)" "the guard hook blocks shell reads of .env, .env.local and the like in Bash and PowerShell, and passes .env.example, the other templates and commands that only name the file (B18)"
 # The Read tool is the harness's own layer, and a Read rule doesn't reach a shell command, so the
-# settings template denies the Read tool the same stores. Tested on planted settings, so a check that
+# settings template denies the Read tool the same stores and the env files. Tested on planted settings, so a check that
 # stops flagging a missing rule fails here.
 read_deny_missing() { # read_deny_missing <settings file>: the Read deny rules it lacks
   local rule deny
   deny="$(sed -n '/"deny": *\[/,/\]/p' "$1")"
   for rule in 'Read(~/.ssh/**)' 'Read(~/.git-credentials)' 'Read(~/.config/git/credentials)' \
-      'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)' 'Read(//**/export_credentials.cfg)'; do
+      'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)' 'Read(//**/export_credentials.cfg)' \
+      'Read(.env)' 'Read(**/.env)' 'Read(.env.local)' 'Read(**/.env.local)' 'Read(.env.*.local)' 'Read(**/.env.*.local)' \
+      'Read(.env.development)' 'Read(**/.env.development)' 'Read(.env.production)' 'Read(**/.env.production)' \
+      'Read(.env.staging)' 'Read(**/.env.staging)' 'Read(.env.test)' 'Read(**/.env.test)'; do
     printf '%s\n' "$deny" | grep -qF "\"$rule\"" || printf '%s\n' "$rule"
   done
 }
 read_planted=""
 printf '{\n  "permissions": {\n    "deny": [\n      "Read(.env)"\n    ]\n  }\n}\n' > "$work/read-deny-none.json"
-[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 6 ] || read_planted=" none"
+[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 19 ] || read_planted=" none"
 if [ ! -f "$settings" ]; then
   bad "the settings template is missing, so its Read deny rules can't be checked"
 elif [ -n "$(read_deny_missing "$settings")" ]; then
-  bad "the settings template doesn't deny the Read tool these credential stores:" "$(read_deny_missing "$settings")"
+  bad "the settings template doesn't deny the Read tool these credential stores or env files:" "$(read_deny_missing "$settings")"
 elif [ -n "$read_planted" ]; then
   bad "the Read deny check misses a planted case:$read_planted"
 else
-  ok "settings.json denies the Read tool the SSH folder, git's credentials, the gh CLI's config folders and Godot's export passwords"
+  ok "settings.json denies the Read tool the SSH folder, git's credentials, the gh CLI's config folders, Godot's export passwords and the env files"
 fi
 
 # The hook runs under macOS's bash 3.2 too (CLAUDE.md > Scripts), so it holds no bash 4 form: case conversion (${x,,}, ${x^^}),

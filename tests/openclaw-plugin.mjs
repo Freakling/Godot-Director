@@ -97,6 +97,7 @@ const cases = [
   ["a patch elsewhere passes", false, ["apply_patch", { input: "*** Begin Patch\n*** Add File: src/a.txt\n+a\n*** End Patch" }]],
   ["a patch the guard can't read is refused", true, ["apply_patch", { input: "?" }], "path"],
   ["reading .env is refused", true, ["read", { path: ".env" }], "credentials"],
+  ["also by a command", true, ["exec", { command: "cat .env.local" }], "env file"],
   ["reading Godot's export passwords is refused", true, ["read", { path: ".godot/export_credentials.cfg" }], "credentials"],
   ["also in a game in a subfolder", true, ["read", { path: "games/one/.godot/export_credentials.cfg" }], "credentials"],
   ["by an absolute path in another case", true, ["read", { path: path.join(app, ".Godot", "Export_Credentials.CFG") }], "credentials"],

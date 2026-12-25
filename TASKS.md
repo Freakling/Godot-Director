@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T61 · B18 · R1
+**Next IDs:** T61 · B19 · R1
 
 ## Queue
+
+### B18 · A shell command can read a game's env files · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cat .env.local` or `Get-Content .env` → expected: refused, with `.env.example` still readable / actual: they passed, and `settings.json` didn't deny the Read tool those files either
+- GDD: (none)
+- Source: Director-Driven-Development B103
 
 ### B17 · A long script outlasts the command guard and runs unjudged · done · M · agent · high
 - Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
