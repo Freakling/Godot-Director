@@ -4,9 +4,21 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T61 · B14 · R1
+**Next IDs:** T61 · B16 · R1
 
 ## Queue
+
+### B15 · A cd inside parentheses moves the commands after them in the command guard · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `(cd src && ls); rm director/notes.md` → expected: refused / actual: it passed; and `(cd director && ls); rm src/a` → expected: passes / actual: refused
+- GDD: (none)
+- Source: Director-Driven-Development B98
+
+### B14 · The command guard misses a wrapper inside a heredoc a shell runs · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `bash <<'E'` with `bash -c 'git push --force'` as its body, `bash <<< 'git push --force'` or `cd -- director && rm notes.md` → expected: refused / actual: they passed
+- GDD: (none)
+- Source: Director-Driven-Development B96
 
 ### T60 · The assistant can't read the file with Godot's export passwords · done · S · agent
 - Touches: framework/.claude/settings.json, framework/.claude/hooks/guard-git.sh, framework/.openclaw/plugin/core.js, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
