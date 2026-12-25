@@ -4,14 +4,14 @@
 
 **Make the game you designed, with AI doing the building and you staying the director.**
 
-A workflow for Godot projects, new or already in development. You decide the design, the balance and the priorities. The AI builds, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code, and on OpenClaw on Windows; other assistants are untested. Everything lives in your game's own git repository, apart from the plugin and settings OpenClaw needs.
+A workflow for Godot projects, new or already in development. You decide the design, the balance and the priorities. The AI builds, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code, and on OpenClaw on Windows; other assistants are untested. Everything lives in your game's own git repository, apart from what OpenClaw needs: a plugin, settings and folders for temporary files.
 
 ## Part of Director-Driven Development
 
 This is one of three frameworks built on [Director-Driven Development](https://saemundsson.se/2026/10/07/director-driven-development/), a way of working with AI coding agents: you direct the design, agents build in small, fresh contexts, and the build verifies every change. The same loop runs all three; only the rules the check enforces change.
 
 - [Godot-Director](https://github.com/Freakling/Godot-Director): games in Godot 4 (this one)
-- [App-Director](https://github.com/Freakling/App-Director): small web, mobile and desktop apps
+- [App-Director](https://github.com/Freakling/App-Director): web, mobile and desktop apps
 - [SaaSAllTheThings](https://github.com/Freakling/SaaSAllTheThings): B2B SaaS on Azure
 
 ## Why
@@ -31,7 +31,7 @@ AI writes game code fast. Without structure, that speed goes wrong in familiar w
 
 ### Start here: write your design document
 
-Before you install, write your game design document in your own words. The [template](https://raw.githubusercontent.com/Freakling/Godot-Director/v4.11.0/project/design/director-gdd.md) shows what to cover; fill in what you know and leave the rest blank. Then install Godot Director below: onboarding reads your document and asks only about what you left open.
+Before you install, write your game design document in your own words. The [template](https://raw.githubusercontent.com/Freakling/Godot-Director/v4.12.0/project/design/director-gdd.md) shows what to cover; fill in what you know and leave the rest blank. Then install Godot Director below: onboarding reads your document and asks only about what you left open.
 
 ### Install
 
@@ -64,7 +64,7 @@ Either way, onboarding works out whether this is a new game, an existing game, a
 3. agrees with you who owns what, and whether the game uses user stories;
 4. shows you a summary of the records it will write, and ends with one commit for you to approve.
 
-Onboarding detects your assistants and has you confirm them. With OpenClaw it then sets up the game's agents there ([With OpenClaw](#with-openclaw)). Afterwards, restart Claude Code so the new commands load. Each new clone of the game later needs one command: `bash tools/setup-clone.sh`.
+Onboarding detects your assistants and has you confirm them. With OpenClaw it then sets up the game's agents there, and shows you which programs they will use ([With OpenClaw](#with-openclaw)). Afterwards, restart Claude Code so the new commands load. Each new clone of the game later needs one command: `bash tools/setup-clone.sh`.
 
 **With another AI assistant:** tell onboarding, and it installs the tool-neutral core only (`--tools none`); you can also keep an adapter alongside. Your assistant reads `AGENTS.md`, which points it to `.godot-director/rules.md` and the procedures. The core is tool-neutral: rules, procedures, the check and the git hooks work the same everywhere. Fresh-context builds, the reviewer, model sizing and the hooks that block risky commands depend on your assistant supporting subagents and hooks.
 
@@ -78,7 +78,8 @@ Only Godot Director's own files are replaced, and your edits to them are kept. W
 ### With OpenClaw
 Only for games that OpenClaw works on. You say the same things as in Day to day below; the skills are the same ones.
 
-- **Setup:** onboarding runs `node .openclaw/setup.mjs`, which prints the config change and the commands (`--apply` runs them): it installs the Godot Director plugin and makes your agent with its builder, reviewer and researcher. You restart the gateway (`openclaw gateway restart`). Onboarding ends when `node .openclaw/doctor.mjs` finds nothing to fix.
+- **Setup:** onboarding runs `node .openclaw/setup.mjs`, which lists the programs the agents will use, such as Godot and Git, and prints the config change and the commands (`--apply` runs them): it installs the Godot Director plugin and makes your agent with its builder, reviewer and researcher. You restart the gateway (`openclaw gateway restart`). Onboarding ends when `node .openclaw/doctor.mjs` finds nothing to fix.
+- **Where files go:** OpenClaw gives each agent a folder of its own, called its workspace. Godot Director's agents work as they do in Claude Code: your game's git repository holds the game and all its records, and the workspace, outside the repository, holds only temporary files, such as a script the agent tries something with. Setup turns off OpenClaw's own instruction files and memory search (its way of looking up what an agent noted earlier) for these agents, so what is decided is written in your project and not remembered somewhere else. Your other OpenClaw agents stay as they are.
 - **Models:** each needs a context window of 64K tokens or more. `node .openclaw/doctor.mjs --models` tests whether a model can follow the procedures; one that doesn't pass can read and answer, not build, unless you let it (`--build-anyway <model>`).
 - **Approving a summary:** type an approval word, alone or with the id ("Approve S7"), in OpenClaw's own chat. A chat app may add text around your message; approve in a terminal then, `bash tools/records.sh approve <id>`.
 - **Upgrades:** after one, run `node .openclaw/setup.mjs --apply` and `openclaw gateway restart`, since OpenClaw holds its own copy of the plugin.
@@ -184,7 +185,7 @@ your-game/
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check before a turn ends, for a session that changed code;
 │                               blocks risky git commands, asks before a push to main, a tag,
-│                               a release and a change of git's settings, and keeps commands from
+│                               a release, a change of git's settings and git -c, and keeps commands from
 │                               writing in director/; says at session start when the
 │                               project is behind the latest release, and lists the processes
 │                               an ended session left behind
@@ -193,6 +194,7 @@ your-game/
 │  Godot Director's, OpenClaw adapter: updated on upgrade
 ├── .openclaw/setup.mjs         sets up the game's agents in OpenClaw: yours, the builder, the reviewer, the researcher
 ├── .openclaw/doctor.mjs        checks the setup and Godot, and tests whether a model can follow the procedures
+├── .openclaw/programs.mjs      finds the programs the workflow needs, such as Godot and Git
 ├── .openclaw/qualify.mjs       the model test's scenarios;  openclaw.mjs: how the scripts call OpenClaw
 ├── .openclaw/plugin/           gives sessions in the game the rules, runs the same guards and records your typed
 │                               approval of a summary; setup.mjs installs it into OpenClaw
@@ -214,7 +216,7 @@ The full rules are in `.godot-director/rules.md`, and the assistant reads them e
 - **User stories, if you want them.** Onboarding asks once, and recommends neither: they tell the AI why each thing is built and keep it aligned with your design, and some developers prefer the GDD alone. With them on, `design/user-stories.md` holds one line per thing a player does and why ("As a player I ..., so ..."), under the GDD's pillars and systems, every feature item names the stories it serves, and you confirm them in design sessions, playtests, function checks and every 10 built items. With them off, nothing about them appears or asks.
 - **A dev menu, if you want one.** Onboarding asks, and recommends F12 in debug builds. A tab per system shows its `debug_*` actions and the values only code can see (`debug_inspect()`), plus the play log's tail, so an assistant can look inside the game. You choose how it is enabled: in game (the key, debug builds), a setting (`debug/dev_menu`), a command-line flag (`-- --dev-menu`), or none.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release, a release to production and a change of git's settings. It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
+- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release, a release to production, a change of git's settings and a git command with a setting of its own (`git -c`). It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
 
 ### Context and token use
 

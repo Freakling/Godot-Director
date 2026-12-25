@@ -4,9 +4,81 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T60 · B11 · R1
+**Next IDs:** T62 · B21 · R1
 
 ## Queue
+
+### B20 · A command piped into a shell, and a cd in a function or a case, get past the command guard · done · M · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `echo 'git push --force' | bash`, `f() { cd director; rm notes.md; }; f`, `case x in x) cd director; rm notes.md;; esac`, `sudo -u x git rebase main`, or the PowerShell command `(cd director); Remove-Item notes.md` → expected: refused / actual: they passed
+- GDD: (none)
+- Source: Director-Driven-Development B101
+
+### B19 · A shell command or the Read tool can read a game's key files · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cat certs/server.pem` or `Get-Content deploy.key` → expected: refused / actual: they passed, and `settings.json` didn't deny the Read tool `*.pem` or `*.key`
+- GDD: (none)
+- Source: Director-Driven-Development B104
+
+### T61 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · M · agent
+- Touches: framework/.openclaw/setup.mjs, framework/.openclaw/doctor.mjs, framework/.openclaw/openclaw.mjs, framework/.openclaw/programs.mjs, framework/.openclaw/plugin, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an agent is told that its workspace is for temporary files only and that nothing about the game is remembered outside the project, its OpenClaw instruction files and memory search are off, and setup lists and saves the folders of the programs it needs, Godot among them, which the doctor checks (test) · a real run in OpenClaw passes in a throwaway game (check) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T386
+
+### B18 · A shell command can read a game's env files · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cat .env.local` or `Get-Content .env` → expected: refused, with `.env.example` still readable / actual: they passed, and `settings.json` didn't deny the Read tool those files either
+- GDD: (none)
+- Source: Director-Driven-Development B103
+
+### B17 · A long script outlasts the command guard and runs unjudged · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard a 17 KB `bash <<'E'` body with many `$(...)` that ends in `git push --force` → expected: refused within the hook's 10 seconds / actual: the answer took 18 seconds, and a hook that times out blocks nothing
+- GDD: (none)
+- Source: Director-Driven-Development B100
+
+### B16 · A `<<E` in a commit message hides the commands after it from the command guard · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `git commit -m 'see <<E'`, then the line `git push --force`, then the line `E` → expected: refused / actual: it passed as a heredoc's text
+- GDD: (none)
+- Source: Director-Driven-Development B99
+
+### B15 · A cd inside parentheses moves the commands after them in the command guard · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `(cd src && ls); rm director/notes.md` → expected: refused / actual: it passed; and `(cd director && ls); rm src/a` → expected: passes / actual: refused
+- GDD: (none)
+- Source: Director-Driven-Development B98
+
+### B14 · The command guard misses a wrapper inside a heredoc a shell runs · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `bash <<'E'` with `bash -c 'git push --force'` as its body, `bash <<< 'git push --force'` or `cd -- director && rm notes.md` → expected: refused / actual: they passed
+- GDD: (none)
+- Source: Director-Driven-Development B96
+
+### T60 · The assistant can't read the file with Godot's export passwords · done · S · agent
+- Touches: framework/.claude/settings.json, framework/.claude/hooks/guard-git.sh, framework/.openclaw/plugin/core.js, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Done when: reading `.godot/export_credentials.cfg` is refused in Claude Code and OpenClaw, and an export still works (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T383
+
+### B13 · In OpenClaw, a path that ends in `</arg_value>>` passes the file guards · done · S · agent · high
+- Touches: framework/.openclaw/plugin/core.js, framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, README.md, tests/openclaw-plugin.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw, have a session write `design/gdd.md</arg_value>>` or read `.env</arg_value>>` → expected: refused, as without the ending / actual: OpenClaw dropped the ending after the plugin had judged the path, so the write and the read went through. An approval request also cut a long command without saying so, and `git -c` asked in Claude Code only
+- GDD: (none)
+- Source: Director-Driven-Development B94
+
+### B12 · The guard of director/ and .git misses a cd before bash -c, and some heredocs a shell runs · done · S · agent · low
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cd director && bash -c 'rm notes.md'`, or `bash <<'EOF'` with `rm -rf director`, or with `cd director` and `touch new` on two lines → expected: refused / actual: they passed, and so did the `cd .git` forms; a heredoc with `rm director/notes.md` was refused already
+- GDD: (none)
+- Source: Director-Driven-Development B91
+
+### B11 · Ways past the approval gate that the review of SaaSAllTheThings' copy found · done · M · agent · med
+- Touches: framework/tools/records.sh, framework/.githooks/commit-msg, framework/.claude/hooks/guard-protected.sh, framework/.claude/hooks/guard-git.sh, framework/.claude/hooks/record-watch.sh, ONBOARDING.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: (1) remove TASKS.md once its items are done or proposed, commit, and add it back with new `todo` items; (2) change a `proposed` item's outcome on a branch while main makes it `todo`, and merge without a conflict; (3) write `.godot-director/state/records/S1.approval` in another worktree with the file tool; (4) `cd .godot-director/state && cp x records/S1.approval`; (5) `if git fetch; then git cherry-pick abc123; fi`; (6) `bash <<'E'` with `bash tools/rec*.sh approve S1` as its body; (7) remove record-paths.sh and edit the decisions; (8) on Windows, change the line endings of the decisions to CRLF beside another record file → expected: 1 to 7 refused, 8 free / actual: 1 to 7 passed, and 8 was refused for lines that hadn't changed
+- GDD: (none)
+- Source: Director-Driven-Development B92
 
 ### B10 · An upgrade adds a second heading to .gitignore and .gitattributes · done · XS · agent · low
 - Touches: install.sh, selftest.sh, CHANGELOG.md, TASKS.md

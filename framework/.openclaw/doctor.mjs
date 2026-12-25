@@ -15,8 +15,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, json, openclaw, options, slash } from "./openclaw.mjs";
-import { agentsOf, roleOf, runBash, stateDir } from "./plugin/core.js";
+import { ROOT, WORKSPACE_FILES, inside, json, openclaw, options, slash } from "./openclaw.mjs";
+import { agentsOf, expandHome, roleOf, runBash, stateDir } from "./plugin/core.js";
+import { godotFrom, missing } from "./programs.mjs";
 import { SCENARIOS, qualify } from "./qualify.mjs";
 
 const opt = options(["model", "build-anyway", "openclaw"], ["models", "accept-identity"]);
@@ -27,7 +28,6 @@ const save = (name, value) => { fs.mkdirSync(KEEP, { recursive: true }); fs.writ
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trimEnd() ?? "";
 const real = (p) => path.resolve(String(p).replace(/^~(?=$|[/\\])/, os.homedir()));
 const samePath = (a, b) => (process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
-const inside = (file) => { const rel = path.relative(ROOT, real(file)); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); };
 
 let failed = 0, warned = 0;
 const ok = (text) => console.log(`  ok    ${text}`);
@@ -51,13 +51,9 @@ const settings = json(run(["config", "get", "plugins", "--json"]))?.entries?.["g
 const agents = agentsOf({ agents: config });
 const defaults = config.defaults ?? {};
 
-// Godot, found the way tools/check.sh finds it: GODOT_BIN, else tools/godot_bin.local, else godot on the PATH.
-const savedGodot = () => {
-  try { return fs.readFileSync(path.join(ROOT, "tools", "godot_bin.local"), "latin1").replace(/[\0\xfe\xff]/g, "").replace(/^\xef\xbb\xbf/, "").split("\n")[0].trimEnd(); }
-  catch { return ""; }
-};
+// Godot, found the way tools/check.sh finds it.
 async function checkGodot() {
-  const [godot, from] = process.env.GODOT_BIN ? [process.env.GODOT_BIN, "GODOT_BIN"] : savedGodot() ? [savedGodot(), "tools/godot_bin.local"] : ["godot", "the PATH"];
+  const [godot, from] = godotFrom();
   const fix = `${from === "GODOT_BIN" ? "correct or unset GODOT_BIN, or " : ""}run bash tools/setup-clone.sh "<path to Godot 4.5 or newer>" (on Windows, the *_console.exe build)`;
   // Through bash, as the check starts it, so a path in Git Bash's form (/c/Tools/...) works too.
   const godotRun = (...args) => runBash(ROOT, ["-c", 'exec "$0" "$@"', godot, ...args], "", 60000);
@@ -92,6 +88,23 @@ for (const main of mains) {
 const wrong = here.filter((a) => { const w = a.workspace ?? defaults.workspace; return w && inside(w); }).map((a) => a.id);
 if (wrong.length) fail(`the workspace of ${wrong.join(", ")} is inside the project, where OpenClaw would keep its own files`, SETUP);
 else if (here.length) ok("workspace: outside the project");
+for (const a of here) {
+  const dir = path.resolve(expandHome(a.workspace ?? defaults.workspace ?? path.join(stateDir(), `workspace-${a.id}`)));
+  const differs = [a.contextInjection !== "never" && 'contextInjection isn\'t "never"', a.memory?.search?.enabled !== false && "memory.search.enabled isn't false"].filter(Boolean);
+  if (differs.length) fail(`settings: OpenClaw gives ${a.id} its own instruction files or memory beside the project's: ${differs.join(", ")}`, SETUP);
+  const first = path.join(dir, "BOOTSTRAP.md"), gone = WORKSPACE_FILES.filter((f) => !fs.existsSync(path.join(dir, f)));
+  if (fs.existsSync(first)) fail(`workspace: OpenClaw's first-run task is left in ${slash(first)}, and ${a.id} is told to follow it`, "delete that file");
+  if (gone.length && !inside(dir)) fail(`workspace: ${gone.join(", ")} missing in ${slash(dir)}, so OpenClaw would make its own files there`, SETUP);
+}
+// Each program as an agent finds it: in the folders saved for it, then in the system's, not in this terminal's PATH.
+const everyone = json(run(["config", "get", "tools", "--json"]))?.exec?.pathPrepend ?? [];
+const sets = new Map(); // the folders → the agents that have them
+for (const a of here) { const key = JSON.stringify(a.tools?.exec?.pathPrepend ?? everyone); sets.set(key, [...(sets.get(key) ?? []), a.id]); }
+for (const [key, ids] of sets) {
+  const lacks = missing(JSON.parse(key)), needed = lacks.filter((p) => !p.optional), rest = lacks.filter((p) => p.optional).map((p) => p.name);
+  for (const p of needed) fail(`programs: ${ids.join(", ")} can't run ${p.name}`, `install it if this machine lacks it (${p.get}); then ${SETUP}`);
+  if (!needed.length) ok(`programs: ${ids.join(", ")} can run all that are needed${rest.length ? ` (not ${rest.join(" or ")}, which is optional)` : ""}`);
+}
 const OWN = ["SOUL.md", "IDENTITY.md", "USER.md", "TOOLS.md", "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md"].filter((f) => fs.existsSync(path.join(ROOT, f)));
 if (OWN.length) fail(`files OpenClaw keeps for an agent are in the project: ${OWN.join(", ")}`, "look at each, and move or delete those that aren't the game's own");
 
