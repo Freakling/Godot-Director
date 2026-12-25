@@ -1897,12 +1897,12 @@ guard_report "$git_fail" "the guard hook doesn't block every whole-tree restore 
 asks="$(sed -n '/"ask": \[/,/\]/p' .claude/settings.json)"
 if printf '%s' "$asks" | grep -q 'git restore' || printf '%s' "$asks" | grep -q 'git checkout'; then
   bad "settings.json no longer asks before git restore and git checkout --" "$asks"
-elif printf '%s' "$asks" | grep -q 'git push' || printf '%s' "$asks" | grep -q 'git config'; then
-  bad "settings.json leaves git push and git config to the guard's ask, so a push of another branch and a read of the settings don't ask (T56)" "$asks"
-elif printf '%s' "$asks" | grep -q '"Bash(git rebase \*)"' && printf '%s' "$asks" | grep -q '"Bash(git -c \*)"'; then
-  ok "settings.json asks before rebase and -c, not before every push or config (the guard asks, T56), and not before a single-file restore or checkout"
+elif printf '%s' "$asks" | grep -q -e 'git push' -e 'git config' -e 'git -c'; then
+  bad "settings.json leaves git push, git config and git -c to the guard's ask, so every assistant asks, and a push of another branch and a read of the settings don't (T56)" "$asks"
+elif printf '%s' "$asks" | grep -q '"Bash(git rebase \*)"'; then
+  ok "settings.json asks before rebase, not before git -c or every push or config (the guard asks, T56), and not before a single-file restore or checkout"
 else
-  bad "settings.json keeps asking before rebase and -c" "$asks"
+  bad "settings.json keeps asking before rebase" "$asks"
 fi
 
 # The wildcard git allow rules (`git diff *`, `git log *`, `git show *`, `git commit *`) take any
@@ -2589,6 +2589,23 @@ for cmd in 'cat ~/.ssh/id_ed25519' 'head "$HOME/.git-credentials"' 'cat ~/.confi
     "printf 'protocol=https\\nhost=github.com\\n' | git credential get"; do
   guard 2 "$cmd"
 done
+# Godot's export passwords and keys (T60): by the file's name, in any folder, spelling and case. An export passes, since Godot
+# itself reads the file (export-credentials, below, runs one).
+for cmd in 'cat .godot/export_credentials.cfg' 'cat export_credentials.cfg' 'cd .godot && head -n 5 ./export_credentials.cfg' \
+    'grep password games/one/.godot/export_credentials.cfg' 'cat ../game-proto-x/.godot/export_credentials.cfg' "cat '.godot/export_credentials.cfg'" \
+    'cat .godot/Export_Credentials.CFG' 'cat "C:\Games\one\.godot\export_credentials.cfg"' 'c""at .godot/export_cre""dentials.cfg' \
+    'base64 < .godot/export_credentials.cfg' "bash -c 'cat .godot/export_credentials.cfg'"; do
+  guard 2 "$cmd"
+done
+for cmd in 'Get-Content .godot\export_credentials.cfg' 'gc C:\Games\one\.GODOT\EXPORT_CREDENTIALS.CFG' 'Select-String key .godot/export_credentials.cfg' \
+    "[IO.File]::ReadAllText('.godot\\export_credentials.cfg')"; do
+  guard 2 "$cmd" PowerShell
+done
+for cmd in 'cat export_presets.cfg' 'ls -la .godot' 'cat .godot/global_script_class_cache.cfg' 'cat docs/my_export_credentials.cfg' 'ls .godot/export_credentials.cfg' \
+    'git check-ignore .godot/export_credentials.cfg' 'timeout 240 godot --headless --path . --export-release "Windows Desktop" "builds/Windows Desktop/game.exe"' \
+    'git commit -m "docs: where export_credentials.cfg is"'; do
+  guard 0 "$cmd"
+done
 for cmd in 'cat README.md' 'cat framework/.godot-director/rules.md' 'cat notes/x.ssh' \
     'grep -n ssh framework/.godot-director/rules.md' 'git log --oneline -3' 'ls ~/.ssh' 'gh auth status' \
     $'cat README.md\necho ~/.ssh'; do
@@ -2619,13 +2636,13 @@ read_deny_missing() { # read_deny_missing <settings file>: the Read deny rules i
   local rule deny
   deny="$(sed -n '/"deny": *\[/,/\]/p' "$1")"
   for rule in 'Read(~/.ssh/**)' 'Read(~/.git-credentials)' 'Read(~/.config/git/credentials)' \
-      'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)'; do
+      'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)' 'Read(//**/export_credentials.cfg)'; do
     printf '%s\n' "$deny" | grep -qF "\"$rule\"" || printf '%s\n' "$rule"
   done
 }
 read_planted=""
 printf '{\n  "permissions": {\n    "deny": [\n      "Read(.env)"\n    ]\n  }\n}\n' > "$work/read-deny-none.json"
-[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 5 ] || read_planted=" none"
+[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 6 ] || read_planted=" none"
 if [ ! -f "$settings" ]; then
   bad "the settings template is missing, so its Read deny rules can't be checked"
 elif [ -n "$(read_deny_missing "$settings")" ]; then
@@ -2633,7 +2650,7 @@ elif [ -n "$(read_deny_missing "$settings")" ]; then
 elif [ -n "$read_planted" ]; then
   bad "the Read deny check misses a planted case:$read_planted"
 else
-  ok "settings.json denies the Read tool the SSH folder, git's credentials and the gh CLI's config folders"
+  ok "settings.json denies the Read tool the SSH folder, git's credentials, the gh CLI's config folders and Godot's export passwords"
 fi
 
 # The hook runs under macOS's bash 3.2 too (CLAUDE.md > Scripts), so it holds no bash 4 form: case conversion (${x,,}, ${x^^}),
@@ -4551,6 +4568,24 @@ grep -qs "Godot Director" "$(git rev-parse --git-path hooks)/pre-commit" && ok "
 [ -z "$(git config --get core.hooksPath)" ] && ok "leaves core.hooksPath alone (Git LFS keeps working)" || bad "leaves core.hooksPath alone"
 # A path saved by PowerShell: UTF-8 BOM, trailing spaces, CRLF.
 printf '\357\273\277%s  \r\n' "$godot" > tools/godot_bin.local
+}
+
+# The guard and the settings refuse a read of Godot's export passwords (T60), and an export still works, since Godot reads the file
+# itself: this one encrypts the pack, with a key that is only in that file. --export-pack needs no export templates.
+l_export_credentials() {
+echo "export credentials"
+local dir="$work/export" out status
+mkdir -p "$dir/.godot" "$dir/builds" && cd "$dir" || exit 1
+printf 'config_version=5\n\n[application]\n\nconfig/name="x"\nrun/main_scene="res://main.tscn"\n' > project.godot
+printf '[gd_scene format=3]\n\n[node name="Main" type="Node"]\n' > main.tscn
+printf '[preset.0]\n\nname="Pack"\nplatform="Linux"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path="builds/x.x86_64"\nencryption_include_filters="*"\nencryption_exclude_filters=""\nencrypt_pck=true\nencrypt_directory=false\n\n[preset.0.options]\n\nbinary_format/architecture="x86_64"\n' > export_presets.cfg
+"$godot" --headless --path . --import > import.log 2>&1
+out="$("$godot" --headless --path . --export-pack Pack builds/without.pck 2>&1)"; status=$?
+[ "$status" -ne 0 ] && ok "an encrypted export fails without the file that holds its key" || bad "an encrypted export fails without the file that holds its key" "$out"
+printf '[preset.0]\n\nscript_encryption_key="%064d"\n' 7 > .godot/export_credentials.cfg
+out="$("$godot" --headless --path . --export-pack Pack builds/with.pck 2>&1)"; status=$?
+expect_status "and works with it, read by Godot itself" 0 "$status" "$out"
+[ -s builds/with.pck ] && ok "and writes the pack" || bad "and writes the pack" "$out"
 }
 
 l_check_import_a() {
@@ -9697,6 +9732,12 @@ done
 asks_case ask "$dir-topic" "cd ../asks && bash -c 'git push'"
 asks_case pass "$dir" "cd director; pwsh -c 'Get-Content notes.md'" PowerShell
 wait
+# A git command with a setting of its own asks, wherever its -c stands; the -c of commit, switch and bash is another option.
+for c in 'git -c core.quotePath=false status' 'git -C sub -c color.ui=never log' 'git status; git -c color.ui=never diff' 'cd sub && git -c user.name=x commit -m x' 'bash -c "git -c color.ui=never status"'; do asks_case ask "$dir" "$c"; done
+asks_case ask "$dir" 'git -c color.ui=never status' PowerShell
+for c in 'git -C sub status' 'git commit -c HEAD' 'git switch -c new' 'git --no-pager log' 'bash -c "git status"' 'grep -rn "git -c x" docs' 'git commit -m "docs: git -c a=b asks"'; do asks_case pass "$dir" "$c"; done
+asks_case 'exit 2' "$dir" 'git -c core.hooksPath=/dev/null commit -m x'
+wait
 # A release to production asks; a dry run and UAT don't.
 for c in 'bash tools/release.sh production' 'bash tools/release.sh production Web' './tools/release.sh production' 'timeout 240 bash tools/release.sh production' 'cd tools && bash ./release.sh production' 'bash -x tools/release.sh "production"' \
   'git status && bash tools/release.sh production | tee log' 'bash -c "bash tools/release.sh production"' 'bash tools/release.sh "$STAGE"'; do asks_case ask "$dir" "$c"; done
@@ -9763,6 +9804,7 @@ lane_start guard-asks          l_guard_asks
 lane_start guard-records       l_guard_records       base
 if [ -n "$godot" ]; then
   lane_start setup               l_setup               base
+  lane_start export-credentials  l_export_credentials
   lane_start check-import-a      l_check_import_a      ready
   lane_start autoplay            l_autoplay            warm
   lane_start stop-hook           l_stop_hook           warm
@@ -9803,7 +9845,7 @@ if [ -z "$godot" ]; then
   lanes_times
   finish
 fi
-lanes_print setup check-import-a check-import-b check-faults-a check-faults-b check-misc-a check-misc-b par-a par-b1 par-b2 fail-reason par-c1 par-c2 par-d \
+lanes_print setup export-credentials check-import-a check-import-b check-faults-a check-faults-b check-misc-a check-misc-b par-a par-b1 par-b2 fail-reason par-c1 par-c2 par-d \
   playlog stop-hook pre-commit secrets-a secrets-b secrets-c prototype capture-a1 capture-a2 capture-a3 capture-b autoplay \
   autoplay2-a autoplay2-b autoplay2-c autoplay-check-a autoplay-check-b autoplay-beside-a autoplay-beside-b autoplay-fresh
 lanes_times

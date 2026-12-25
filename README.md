@@ -11,7 +11,7 @@ A workflow for Godot projects, new or already in development. You decide the des
 This is one of three frameworks built on [Director-Driven Development](https://saemundsson.se/2026/10/07/director-driven-development/), a way of working with AI coding agents: you direct the design, agents build in small, fresh contexts, and the build verifies every change. The same loop runs all three; only the rules the check enforces change.
 
 - [Godot-Director](https://github.com/Freakling/Godot-Director): games in Godot 4 (this one)
-- [App-Director](https://github.com/Freakling/App-Director): small web, mobile and desktop apps
+- [App-Director](https://github.com/Freakling/App-Director): web, mobile and desktop apps
 - [SaaSAllTheThings](https://github.com/Freakling/SaaSAllTheThings): B2B SaaS on Azure
 
 ## Why
@@ -184,7 +184,7 @@ your-game/
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check before a turn ends, for a session that changed code;
 │                               blocks risky git commands, asks before a push to main, a tag,
-│                               a release and a change of git's settings, and keeps commands from
+│                               a release, a change of git's settings and git -c, and keeps commands from
 │                               writing in director/; says at session start when the
 │                               project is behind the latest release, and lists the processes
 │                               an ended session left behind
@@ -214,7 +214,7 @@ The full rules are in `.godot-director/rules.md`, and the assistant reads them e
 - **User stories, if you want them.** Onboarding asks once, and recommends neither: they tell the AI why each thing is built and keep it aligned with your design, and some developers prefer the GDD alone. With them on, `design/user-stories.md` holds one line per thing a player does and why ("As a player I ..., so ..."), under the GDD's pillars and systems, every feature item names the stories it serves, and you confirm them in design sessions, playtests, function checks and every 10 built items. With them off, nothing about them appears or asks.
 - **A dev menu, if you want one.** Onboarding asks, and recommends F12 in debug builds. A tab per system shows its `debug_*` actions and the values only code can see (`debug_inspect()`), plus the play log's tail, so an assistant can look inside the game. You choose how it is enabled: in game (the key, debug builds), a setting (`debug/dev_menu`), a command-line flag (`-- --dev-menu`), or none.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release, a release to production and a change of git's settings. It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
+- **Guarded git:** in Claude Code and OpenClaw, force-push, `reset --hard`, `--no-verify` and other work-destroying commands are blocked by a hook that checks the whole command line, and it asks you before a push to main, a tag, a GitHub release, a release to production, a change of git's settings and a git command with a setting of its own (`git -c`). It also refuses commands that write, move or delete in `director/` or `.git`. It's a strong safety net, not a guarantee.
 
 ### Context and token use
 

@@ -4,9 +4,21 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T60 · B13 · R1
+**Next IDs:** T61 · B14 · R1
 
 ## Queue
+
+### T60 · The assistant can't read the file with Godot's export passwords · done · S · agent
+- Touches: framework/.claude/settings.json, framework/.claude/hooks/guard-git.sh, framework/.openclaw/plugin/core.js, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Done when: reading `.godot/export_credentials.cfg` is refused in Claude Code and OpenClaw, and an export still works (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T383
+
+### B13 · In OpenClaw, a path that ends in `</arg_value>>` passes the file guards · done · S · agent · high
+- Touches: framework/.openclaw/plugin/core.js, framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, README.md, tests/openclaw-plugin.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw, have a session write `design/gdd.md</arg_value>>` or read `.env</arg_value>>` → expected: refused, as without the ending / actual: OpenClaw dropped the ending after the plugin had judged the path, so the write and the read went through. An approval request also cut a long command without saying so, and `git -c` asked in Claude Code only
+- GDD: (none)
+- Source: Director-Driven-Development B94
 
 ### B12 · The guard of director/ and .git misses a cd before bash -c, and some heredocs a shell runs · done · S · agent · low
 - Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md

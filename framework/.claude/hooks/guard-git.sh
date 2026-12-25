@@ -27,8 +27,8 @@
 # Not read: those four after a wrapper's option whose value is a word (timeout -s KILL 60 git rebase). See "Records: the
 # approvals' state" and the rules after subst_segment.
 #
-# Asks the human, instead of blocking, before a push to main, a tag, a GitHub release, a change of git's settings and
-# tools/release.sh production (not with --dry-run): see "what the human is asked first". A blocked command is blocked whatever it would also ask.
+# Asks the human, instead of blocking, before a push to main, a tag, a GitHub release, a change of git's settings, a git
+# command with a setting of its own (git -c) and tools/release.sh production (not with --dry-run): see "what the human is asked first". A blocked command is blocked whatever it would also ask.
 #
 # Also blocks commands and redirections that write, move or delete files in director/, the human's folder, or in .git, where the
 # commit hooks and git's settings are (git's own commands and tools/setup-clone.sh write there), and those that write in the
@@ -36,7 +36,7 @@
 # them.
 #
 # It also blocks shell reads, Bash or PowerShell, of the credential stores (the SSH folder, git's credentials
-# files, the gh CLI's config folders) and the commands that print a stored credential (gh auth token, gh auth
+# files, the gh CLI's config folders, Godot's export passwords) and the commands that print a stored credential (gh auth token, gh auth
 # status -t, git credential fill or get). In Bash an escaped space in a store path (GitHub\ CLI) is a space, and an
 # ANSI-C string ($'...') in a reader's or a path's name is the text it spells (B52). See "Credential stores" below.
 #
@@ -1463,7 +1463,7 @@ block() {
 }
 
 # --- what the human is asked first ------------------------------------------------------------------
-# A push to main, a tag, a GitHub release, a change of git's settings and a release to production are the human's to allow, each time. The guard doesn't
+# A push to main, a tag, a GitHub release, a change of git's settings, git -c and a release to production are the human's to allow, each time. The guard doesn't
 # block them: it answers "ask" (the JSON at the end of this script), which Claude Code shows as its permission prompt, over any allow
 # rule. Only the segment's own command is read, never another command's arguments.
 # What the guard can't tell (a variable for a branch, a folder that isn't there) asks too.
@@ -1568,7 +1568,10 @@ ask_segment() {
   for ((j++; j < m; )); do
     case ${v[j]} in
       -C) ask_cd "${v[j+1]:-}" "$dir"; dir="$ask_to"; ((j += 2)) ;;
-      -c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix) [[ ${v[j]} == --git-dir ]] && dir=""; ((j += 2)) ;;
+      -c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix)
+        [[ ${v[j]} == --git-dir ]] && dir=""
+        [[ ${v[j]} == -c ]] && ask "run git with a setting of its own (git -c)"
+        ((j += 2)) ;;
       --git-dir=*) dir=""; ((j++)) ;;
       -*) ((j++)) ;;
       *) break ;;
@@ -1910,7 +1913,8 @@ fi
 
 # --- Credential stores ----------------------------------------------------------------------------
 # Blocks shell reads of the credential stores: ~/.ssh (any key, known_hosts too), git's credentials
-# files and the gh CLI's config folders (.config/gh, or AppData's GitHub CLI). A path is blocked when
+# files, the gh CLI's config folders (.config/gh, or AppData's GitHub CLI) and the file where Godot keeps a game's
+# export passwords and keys (.godot/export_credentials.cfg), by its name in any folder. A path is blocked when
 # it is one of those or sits inside one, however it is written: ~/, $HOME/, ${HOME}/, /c/Users/<name>/,
 # C:\Users\<name>\ or relative. It also blocks the commands that print a stored credential (gh auth
 # token, gh auth status -t, git credential fill or get). A credential read in a conversation must be
@@ -1924,7 +1928,7 @@ fi
 # character is removed the same way (c\at, .s\sh, B44); [IO.StreamReader]::new and New-Object
 # System.IO.StreamReader are readers too (B30). The check runs for every tool the hook is wired to.
 cred_end="([[:space:]\"';&|)]|\$)"
-cred_store_re='\.ssh([/\\]|'"$cred_end"')|\.git-credentials|\.config[/\\]git[/\\]credentials|\.config[/\\]gh([/\\]|'"$cred_end"')|GitHub CLI([/\\]|'"$cred_end"')'
+cred_store_re='\.ssh([/\\]|'"$cred_end"')|\.git-credentials|\.config[/\\]git[/\\]credentials|\.config[/\\]gh([/\\]|'"$cred_end"')|GitHub CLI([/\\]|'"$cred_end"')|export_credentials\.cfg'
 # A store in a read's arguments is a store or a path inside one, after a character that isn't part of a name, so ~/.ssh,
 # $HOME/.ssh and "C:\...\.ssh" match, and x.ssh doesn't. Options and their values are arguments too.
 store_arg_re='(^|[^[:alnum:]_.-])('"$cred_store_re"')'
@@ -2095,7 +2099,7 @@ reads_cred_file() {
 shopt -s nocasematch
 if reads_cred_file; then
   shopt -u nocasematch
-  block "reading a credential store (~/.ssh, git's credentials or the gh CLI's token) exposes a secret to the AI context, which must then be rotated"
+  block "reading a credential store (~/.ssh, git's credentials, the gh CLI's token or Godot's export_credentials.cfg) exposes a secret to the AI context, which must then be rotated"
 fi
 shopt -u nocasematch
 # gh auth token, gh auth status -t and git credential fill or get print a stored credential. Matched on the decoded words

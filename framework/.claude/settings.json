@@ -33,9 +33,7 @@
     ],
     "ask": [
       "Bash(git rebase *)",
-      "PowerShell(git rebase *)",
-      "Bash(git -c *)",
-      "PowerShell(git -c *)"
+      "PowerShell(git rebase *)"
     ],
     "deny": [
       "Read(~/.ssh/**)",
@@ -43,6 +41,7 @@
       "Read(~/.config/git/credentials)",
       "Read(~/.config/gh/**)",
       "Read(~/AppData/Roaming/GitHub CLI/**)",
+      "Read(//**/export_credentials.cfg)",
       "Bash(git push --force *)",
       "PowerShell(git push --force *)",
       "Bash(git push -f *)",

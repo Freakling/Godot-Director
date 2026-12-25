@@ -16,7 +16,7 @@ fs.cpSync(plugin, home, { recursive: true });
 // Never the user's own OpenClaw, and not inside the plugin's folder, which is guarded by itself.
 const claw = fs.mkdtempSync(path.join(os.tmpdir(), "gdir-claw-"));
 process.env.OPENCLAW_STATE_DIR = claw;
-const { agentOf, agentsOf, confirmOwner, fromPerson, judge, mayBuild, noteSession, projectOf, recordMessage, sessionContext, patchPaths, skillTriggers, readsOnly, runGuard, watchResult } = await import(pathToFileURL(path.join(home, "core.js")));
+const { agentOf, agentsOf, confirmOwner, fromPerson, judge, mayBuild, noteSession, projectOf, recordMessage, sessionContext, patchPaths, skillTriggers, readings, readsOnly, runGuard, watchResult } = await import(pathToFileURL(path.join(home, "core.js")));
 
 let failed = 0;
 const check = (name, pass, detail) => {
@@ -70,6 +70,17 @@ const cases = [
   ["an @ in front of a path doesn't hide director/", true, ["write", { path: "@director/x.txt", content: "x" }], "director/"],
   ["nor .env", true, ["read", { path: "@.env" }], "credentials"],
   ["nor does a file:// address", true, ["write", { path: pathToFileURL(path.join(app, "director", "x.txt")).href, content: "x" }], "director/"],
+  // OpenClaw drops a stray </arg_value>> at a path's end, after the plugin has judged the call.
+  ["nor does a stray </arg_value>> hide the GDD", true, ["write", { path: "design/gdd.md</arg_value>>", content: "x" }], "blocked"],
+  ["nor .env", true, ["read", { path: ".env</arg_value>>" }], "credentials"],
+  ["nor .git", true, ["write", { path: ".git/config</arg_value>>", content: "x" }], ".git holds the commit hooks"],
+  ["nor OpenClaw's settings", true, ["write", { path: "~/.openclaw/openclaw.json</arg_value>>>", content: "{}" }], "setup"],
+  ["nor director/ behind an @", true, ["edit", { path: "@director</arg_value>>" }], "director/"],
+  ["nor a command", true, ["exec", { command: "gh auth token</arg_value>>" }], "gh auth token"],
+  ["nor its workdir", true, ["exec", { command: "rm notes.md", workdir: "director</arg_value>>" }], "director/"],
+  ["an ordinary path with one passes", false, ["write", { path: "src/x.txt</arg_value>>", content: "x" }]],
+  ["so does an ordinary command", false, ["exec", { command: "git status</arg_value>>", workdir: "design</arg_value>>" }]],
+  ["and a reviewer's", false, ["exec", { command: "cat AGENTS.md</arg_value>>" }, reviewer]],
   ["a second path in the call is judged too", true, ["write", { path: "src/x.txt", file_path: "director/x.txt", content: "x" }], "director/"],
   ["and one under filePath", true, ["read", { path: "AGENTS.md", filePath: ".env" }], "credentials"],
   ...(process.platform === "win32" ? [["nor does Git Bash's form of a drive", true, ["write", { path: "/" + app[0] + app.slice(2).replace(/\\/g, "/") + "/director/x.txt", content: "x" }], "director/"]] : []),
@@ -86,6 +97,15 @@ const cases = [
   ["a patch elsewhere passes", false, ["apply_patch", { input: "*** Begin Patch\n*** Add File: src/a.txt\n+a\n*** End Patch" }]],
   ["a patch the guard can't read is refused", true, ["apply_patch", { input: "?" }], "path"],
   ["reading .env is refused", true, ["read", { path: ".env" }], "credentials"],
+  ["reading Godot's export passwords is refused", true, ["read", { path: ".godot/export_credentials.cfg" }], "credentials"],
+  ["also in a game in a subfolder", true, ["read", { path: "games/one/.godot/export_credentials.cfg" }], "credentials"],
+  ["by an absolute path in another case", true, ["read", { path: path.join(app, ".Godot", "Export_Credentials.CFG") }], "credentials"],
+  ["with a stray </arg_value>> after it", true, ["read", { path: ".godot/export_credentials.cfg</arg_value>>" }], "credentials"],
+  ["and by a command", true, ["exec", { command: "cat .godot/export_credentials.cfg" }], "credential store"],
+  ["also from inside its folder", true, ["exec", { command: "cat export_credentials.cfg", workdir: ".godot" }], "credential store"],
+  ["reading the export presets passes", false, ["read", { path: "export_presets.cfg" }]],
+  ["and another file in .godot", false, ["read", { path: ".godot/uid_cache.bin" }]],
+  ["and an export", false, ["exec", { command: "timeout 240 godot --headless --path . --export-release Web builds/Web/index.html" }]],
   ["reading a private key is refused", true, ["read", { path: "~/.ssh/id_ed25519" }], "credentials"],
   ["reading .env.example passes", false, ["read", { path: ".env.example" }]],
   ["reading a page passes", false, ["read", { path: "AGENTS.md" }]],
@@ -130,6 +150,14 @@ cases.forEach(([name, refused, , text], i) => {
 const asked = await call("exec", { command: "git push origin main" });
 check("a push to main asks the human, once", asked?.requireApproval?.allowedDecisions.join() === "allow-once,deny" && asked.requireApproval.description.includes("push to main")
   && asked.requireApproval.description.includes("git push origin main") && !asked.block, asked ?? "passed");
+const setting = await call("exec", { command: "git -c color.ui=never status" });
+check("so does a git command with a setting of its own", !setting?.block && setting?.requireApproval?.description.includes("git -c"), setting ?? "passed");
+const long = "echo " + "a".repeat(700) + " && git push origin main", cut = (await call("exec", { command: long }))?.requireApproval?.description ?? "";
+check("a command too long to show says so, after what it would do", cut.includes("push to main") && cut.includes(`${long.length} characters`) && cut.length <= 500, cut);
+check("and one that fits is shown whole", !asked.requireApproval.description.includes("cut (") && asked.requireApproval.description.endsWith("Command: git push origin main"), asked);
+const words = Array.from({ length: 8 }, (_, i) => `git tag ${"release-with-a-long-name-".repeat(3)}${i}`).join(" && ") + " && git push origin main", crowd = await call("exec", { command: words });
+check("one that would do more than the question can show is refused", crowd?.block === true && crowd.blockReason.includes("one at a time"), crowd ?? "passed");
+check("OpenClaw's other rewrite of a path, an odd office extension, is read too", [["a.docodex", "a.docx"], ["b.PPTcodex", "b.pptx"], ["c.xlsxcodex</arg_value>>", "c.xlsx"]].every(([given, meant]) => readings(app, given).includes(path.join(app, meant))));
 check("so does a release to production, and not its dry run", (await call("bash", { command: "bash tools/release.sh production" }))?.requireApproval?.description.includes("release to production")
   && (await call("bash", { command: "bash tools/release.sh production --dry-run" })) === undefined);
 check("a push of another branch doesn't", (await call("exec", { command: "git push origin topic" })) === undefined);
