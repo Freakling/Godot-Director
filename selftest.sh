@@ -9936,6 +9936,59 @@ for c in '(cd src && ls); rm director/notes.md' '(cd director && (cd art; ls); r
 for c in '(cd director && ls); rm src/a' '(cd director && ls) && (cd src && rm a)' '(cd director; cat notes.md); touch src/b' $'bash <<\'E\'\n(cd director; ls)\nrm src/a\nE' \
   $'(cd director && bash <<\'E\'\ncat notes.md\nE\n); rm src/a' '(cd director; case x in a) ls;; esac); rm src/a' 'x=$(cd director && ls); rm src/a'; do asks_case pass "$dir" "$c"; done
 wait
+# B101: what an echo, a printf or a here-string prints into a shell is judged as its script (what a file or a program prints is not read,
+# as bash x.sh isn't); a cd in a function or a case moves what comes after it there, and a wrapper's option may take a value.
+for c in $'echo \'git push --force\' | bash' $'printf \'git push --force\\n\' | sh' $'printf \'%s\\n\' \'cd director\' \'rm notes.md\' | bash -s' $'printf \'git push %s\' --force | bash -' \
+  $'printf \'\\x67it push --force\' | bash' $'echo -e \'cd director\\nrm notes.md\' | bash' $'printf \'ls src && git push --force\\n\' | bash' $'cd director && echo \'rm notes.md\' | bash' \
+  $'echo \'git push --force\' | tee x | sudo -u me bash -s -- a' $'{ echo \'cd director\'; echo \'rm notes.md\'; } | bash' $'(echo \'git push --force\') | bash' \
+  $'for i in 1; do echo \'git push --force\'; done | bash' $'{\necho \'git push --force\'\n} | bash' $'echo \'git push --force\' |\nbash' $'echo \'git push --force\' | (cd src && bash)' \
+  $'echo \'git push --force\' | while read x; do bash; done' $'echo \'git push --force\' | "ba"sh' $'echo \'git push --force\' 2>/dev/null | /bin/bash -euo pipefail' \
+  $'echo "bash -c \'git push --force\'" | bash' $'bash -c "echo \'git push --force\' | bash"' $'bash <<\'E\'\necho \'git push --force\' | bash\nE' $'echo "$X" | bash' \
+  $'cat <<< \'git push --force\' | bash' $'echo \'git push --force\' | source /dev/stdin' $'echo \'git push --force\' | ssh host bash' \
+  $'{ cat <<\'E\'\nbash -c \'git push --force\'\nE\necho done; } | bash' $'x=$(echo \'git push --force\' | bash)'; do asks_case 'exit 2' "$dir" "$c"; done
+for c in $'bash tools/check.sh | tail -3' $'cat x | grep y' $'echo hi | bash tools/x.sh' $'echo \'git push --force\' | bash tools/x.sh' $'git log | sh -c \'cat\'' $'echo \'git status\' | bash' \
+  $'cat x.sh | bash' $'bash x.sh' $'echo \'git push --force\' | grep bash' $'echo "$x" | sort; bash tools/check.sh' $'git commit -m "echo \'git push --force\' | bash is refused"' \
+  $'git commit -F - <<\'E\'\necho \'git push --force\' | bash\nE' $'{ echo \'git push --force is refused\' > n.txt; echo ls; } | bash' $'echo \'git push --force\'; echo ls | bash' \
+  $'(echo \'git push --force\'); (echo ls) | bash' $'echo "$PATH" | tr \':\' \'\\n\' | while read d; do ls "$d"/bash; done' $'echo "$x" | { read a; bash tools/x.sh "$a"; }' \
+  $'echo "$x" | xargs -I {} bash tools/x.sh {}'; do asks_case pass "$dir" "$c"; done
+wait
+for c in $'f() { cd director; rm notes.md; }; f' $'f () { cd director && rm notes.md; }; f' $'function f { cd director; rm notes.md; }; f' $'f()\n{\n  cd director\n  rm notes.md\n}\nf' \
+  $'f() (cd director; rm notes.md); f' $'f() { git rebase main; }; f' $'f() { cd director; }; f; rm notes.md' $'f() { cd director; }; f; bash -c \'rm notes.md\'' \
+  $'bash -c \'f() { cd director; rm notes.md; }; f\'' $'f() { cd src; }; cd director; rm notes.md' $'case x in x) cd director; rm notes.md;; esac' \
+  $'case x in (x) cd director; rm notes.md;; esac' $'case $x in\n  a|b) cd director; rm notes.md ;;\nesac' $'case "$x" in "a b") cd director && rm notes.md;; esac' \
+  $'case x in x) git rebase main;; esac' $'case x in x) cd director;; *) cd src;; esac; rm notes.md' $'case x in x) (rm director/notes.md);; esac' \
+  $'case x in x) (cd src; ls); rm director/notes.md;; esac' $'case x in a) case y in y) ls;; esac;; b) cd director; rm notes.md;; esac' \
+  $'f() { case $1 in a) cd director; rm notes.md;; esac; }; f a' $'(cd director\ncase x in\na) ls;;\nesac\nbash -c \'rm notes.md\')' $'cd director; case x in a) cd ..;; esac; rm notes.md' \
+  $'sudo -u x git rebase main' $'sudo -nu x git rebase main' $'sudo --user x git rebase main' $'sudo -H git rebase main' $'sudo -u x -g y rm director/notes.md' $'env -u FOO git rebase main' \
+  $'exec -a x git rebase main' $'xargs -I % git rebase %' $'xargs -I {} git rebase main' $'env -C director -u X rm notes.md' $'sudo -H bash tools/$x.sh'; do asks_case 'exit 2' "$dir" "$c"; done
+for c in $'f() { cd director; ls; }; rm src/a' $'f() { cd director && ls; }; f; cat notes.md' $'f() { (cd director; ls); }; f; rm src/a' $'f() { cd director; ls; cd ..; }; f; rm src/a' \
+  $'f() { cd director; ls; }; bash -c \'rm src/a\'' $'case x in x) cd director; ls;; y) rm src/a;; esac' $'case x in a) cd director; ls;; b) bash -c \'rm src/a\';; esac' \
+  $'case x in a) (cd director; ls); rm src/a;; esac' $'case $1 in -h|--help) echo hi;; *) rm src/a;; esac' $'case $x in\n  (a) ls;;\n  (b) rm src/a;;\nesac; rm src/b' \
+  $'git commit -m \'fix: f() { cd director; rm notes.md; }; f\'' $'git commit -F - <<\'E\'\nfix: case x in x) cd director; rm notes.md;; esac\nE' $'sudo -u x git status' $'sudo -u git ls' \
+  $'sudo -u x echo git rebase main' $'env -u FOO bash tools/check.sh'; do asks_case pass "$dir" "$c"; done
+asks_case ask "$dir" "echo 'git push origin main' | bash"; asks_case ask "$dir" 'case x in x) git push origin main;; esac'
+# In PowerShell parentheses are no subshell, so a cd in them lasts.
+for c in $'(cd director); Remove-Item notes.md' $'$(cd director); ri notes.md' $'$null = @(cd ./director); ri notes.md' $'(Set-Location -Path director); ri notes.md' \
+  $'(cd director); pwsh -c \'ri notes.md\'' $'\'git push --force\' | bash' $'Write-Output \'git push --force\' | pwsh -Command -' $'@\'\ngit push --force\n\'@ | bash'; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+for c in $'(cd src); Remove-Item a' $'(cd director); Get-Content notes.md' $'(cd director); (cd ..); ri src/a' $'(Get-ChildItem director).Count; ri src/a' $'Write-Output \'(cd director)\'; ri src/a' \
+  $'\'ls\' | bash' $'Write-Output \'git push --force\' | Select-String bash'; do asks_case pass "$dir" "$c" PowerShell; done
+wait
+# The rules only this guard has hold through these forms too: a Godot run with no time limit, a pause, the export passwords, env and
+# key files, and the approvals' state.
+for c in "echo 'godot --headless --path . --import' | bash" $'printf \'godot --headless --path .\\n\' | sh' $'printf \'%s --headless --path .\\n\' godot | bash' "{ echo 'godot --headless --path . --import'; } | bash" \
+  'f() { godot --headless --path . --import; }; f' 'case x in x) godot --headless --path . --import;; esac' 'sudo -u x godot --headless --path . --import' \
+  "echo 'sleep 900' | bash" $'printf \'sleep %s\\n\' 900 | bash' "echo 'while true; do sleep 5; done' | bash" 'f() { sleep 900; }; f' 'sudo -u x sleep 900' \
+  "echo 'cat .godot/export_credentials.cfg' | bash" $'printf \'cat %s\\n\' .godot/export_credentials.cfg | bash' 'f() { cd .godot; cat export_credentials.cfg; }; f' 'case x in x) cat .godot/export_credentials.cfg;; esac' \
+  'sudo -u x cat .godot/export_credentials.cfg' $'printf \'cat .env%s\\n\' .local | sh' "echo 'cat deploy.key' | bash" 'f() { cat .env.local; }; f' \
+  $'printf \'bash tools/records.sh %s S1\\n\' approve | bash'; do asks_case 'exit 2' "$dir" "$c"; done
+for c in '(cd .godot); Get-Content export_credentials.cfg' "'cat .godot/export_credentials.cfg' | bash"; do asks_case 'exit 2' "$dir" "$c" PowerShell; done
+for c in "echo 'cp x .godot-director/state/records/S1.approval' | bash" 'f() { cd .godot-director/state; cp ../../x records/S1.approval; }; f' 'case x in x) cd .godot-director/state; cp ../../x records/S1.approval;; esac'; do asks_case state "$dir" "$c"; done
+asks_case state "$dir" '(cd .godot-director/state); Copy-Item ../../x records/S1.approval' PowerShell
+for c in "echo 'timeout 240 godot --headless --path . --import' | bash" "echo 'godot --headless --path . --import' | timeout 240 bash" 'f() { timeout 240 godot --headless --path . --import; }; f' \
+  'case $1 in a) timeout 240 godot --headless --path . --import;; *) ls;; esac' 'sudo -u x timeout 240 godot --headless --path . --import' "echo 'sleep 5' | bash" "echo 'ls .godot' | bash" \
+  'f() { cd .godot; ls; }; f; cat export_presets.cfg' 'f() { cd .godot-director/state; cat check.log; }; f' 'case x in x) cd .godot-director/state; cat check.log;; esac; cp a b' "echo 'bash tools/records.sh check' | bash"; do asks_case pass "$dir" "$c"; done
+asks_case pass "$dir" '(cd .godot); Get-ChildItem' PowerShell
+wait
 # A git command with a setting of its own asks, wherever its -c stands; the -c of commit, switch and bash is another option.
 for c in 'git -c core.quotePath=false status' 'git -C sub -c color.ui=never log' 'git status; git -c color.ui=never diff' 'cd sub && git -c user.name=x commit -m x' 'bash -c "git -c color.ui=never status"'; do asks_case ask "$dir" "$c"; done
 asks_case ask "$dir" 'git -c color.ui=never status' PowerShell

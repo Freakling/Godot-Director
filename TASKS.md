@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T62 · B20 · R1
+**Next IDs:** T62 · B21 · R1
 
 ## Queue
+
+### B20 · A command piped into a shell, and a cd in a function or a case, get past the command guard · done · M · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `echo 'git push --force' | bash`, `f() { cd director; rm notes.md; }; f`, `case x in x) cd director; rm notes.md;; esac`, `sudo -u x git rebase main`, or the PowerShell command `(cd director); Remove-Item notes.md` → expected: refused / actual: they passed
+- GDD: (none)
+- Source: Director-Driven-Development B101
 
 ### B19 · A shell command or the Read tool can read a game's key files · done · S · agent · high
 - Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
