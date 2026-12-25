@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T62 · B19 · R1
+**Next IDs:** T62 · B20 · R1
 
 ## Queue
+
+### B19 · A shell command or the Read tool can read a game's key files · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-git.sh, framework/.claude/settings.json, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `cat certs/server.pem` or `Get-Content deploy.key` → expected: refused / actual: they passed, and `settings.json` didn't deny the Read tool `*.pem` or `*.key`
+- GDD: (none)
+- Source: Director-Driven-Development B104
 
 ### T61 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · M · agent
 - Touches: framework/.openclaw/setup.mjs, framework/.openclaw/doctor.mjs, framework/.openclaw/openclaw.mjs, framework/.openclaw/programs.mjs, framework/.openclaw/plugin, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md

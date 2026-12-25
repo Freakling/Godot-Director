@@ -2671,8 +2671,43 @@ for cmd in '[IO.File]::ReadAllText(".env.example")' 'Get-ChildItem .env' 'Test-P
 done
 guard_run
 guard_report "$git_fail" "the guard hook doesn't block every shell read of an env file, or it blocks a template or a command that reads none (B18)" "the guard hook blocks shell reads of .env, .env.local and the like in Bash and PowerShell, and passes .env.example, the other templates and commands that only name the file (B18)"
+# The key files (B19): *.pem and *.key, in any folder, spelling and case, by the guard's readers, in Bash and PowerShell. A .pub
+# file, a longer word (event.keycode, x.keys), a command that reads nothing and a message that names one pass. A search pattern
+# that is such a word ("event.key") is refused, since the arguments can't tell a pattern from a path.
+git_fail=""
+for reader in cat head tail 'grep x' 'rg x' 'sed -n p' 'awk 1' base64 'od -c' xxd strings 'diff README.md'; do
+  guard 2 "$reader certs/server.pem"
+  guard 2 "$reader deploy.key"
+  guard 0 "$reader id_deploy.pub"
+done
+for cmd in 'cat SERVER.PEM' 'cat "certs/server.pem"' 'cat *.key' 'cat < server.key' 'cat README.md deploy.key' 'cat C:\keys\one.key' \
+    "ca''t deploy.key" 'cat deploy.k\ey' "bash -c 'cat deploy.key'" $'cd game\ncat deploy.key' 'git diff -- certs/server.key | cat deploy.key' \
+    'git grep x -- server.pem' 'grep x.key src' 'grep -rn "event.key" scripts/' 'grep -rn "event\.key" scripts/'; do
+  guard 2 "$cmd"
+done
+guard 2 'cat deploy.key' Bash 'key file \(\*\.pem'
+for reader in 'Get-Content' 'gc' 'type' 'Select-String -Pattern x' 'Get-Content -LiteralPath'; do
+  guard 2 "$reader certs\server.pem" PowerShell
+  guard 2 "$reader deploy.key" PowerShell
+  guard 0 "$reader id_deploy.pub" PowerShell
+done
+for cmd in '[IO.File]::ReadAllText("server.pem")' 'Select-String -Pattern "event.key" -Path a.gd'; do
+  guard 2 "$cmd" PowerShell
+done
+for cmd in 'cat id.key.pub' 'ls -la certs/server.key' 'test -f server.pem' 'git check-ignore server.key' 'cp certs/server.key backup/' \
+    'grep -rn event.keycode scripts/' 'grep -rn InputEventKey scripts/' 'cat cache.keys' 'cat input.keymap.gd' \
+    'git commit -m "fix: read event.key in input"' 'git commit -m "docs: keep server.key out of git" -- .gitignore' \
+    'echo "if event.key:" > a.gd' $'cat > a.gd <<\'EOF\'\nif x == event.key:\n  pass\nEOF' \
+    $'git commit -q -F - <<\'EOF\'\nfix: ignore server.key and read event.key\nEOF'; do
+  guard 0 "$cmd"
+done
+for cmd in 'Get-ChildItem server.pem' 'Test-Path certs\server.key' 'git commit -m "docs: keep server.key out"'; do
+  guard 0 "$cmd" PowerShell
+done
+guard_run
+guard_report "$git_fail" "the guard hook doesn't block every shell read of a key file, or it blocks a command that reads none (B19)" "the guard hook blocks shell reads of *.pem and *.key in Bash and PowerShell, and passes .pub files, longer words and commands that only name one (B19)"
 # The Read tool is the harness's own layer, and a Read rule doesn't reach a shell command, so the
-# settings template denies the Read tool the same stores and the env files. Tested on planted settings, so a check that
+# settings template denies the Read tool the same stores, the env files and the key files. Tested on planted settings, so a check that
 # stops flagging a missing rule fails here.
 read_deny_missing() { # read_deny_missing <settings file>: the Read deny rules it lacks
   local rule deny
@@ -2681,21 +2716,22 @@ read_deny_missing() { # read_deny_missing <settings file>: the Read deny rules i
       'Read(~/.config/gh/**)' 'Read(~/AppData/Roaming/GitHub CLI/**)' 'Read(//**/export_credentials.cfg)' \
       'Read(.env)' 'Read(**/.env)' 'Read(.env.local)' 'Read(**/.env.local)' 'Read(.env.*.local)' 'Read(**/.env.*.local)' \
       'Read(.env.development)' 'Read(**/.env.development)' 'Read(.env.production)' 'Read(**/.env.production)' \
-      'Read(.env.staging)' 'Read(**/.env.staging)' 'Read(.env.test)' 'Read(**/.env.test)'; do
+      'Read(.env.staging)' 'Read(**/.env.staging)' 'Read(.env.test)' 'Read(**/.env.test)' \
+      'Read(*.pem)' 'Read(**/*.pem)' 'Read(*.key)' 'Read(**/*.key)'; do
     printf '%s\n' "$deny" | grep -qF "\"$rule\"" || printf '%s\n' "$rule"
   done
 }
 read_planted=""
 printf '{\n  "permissions": {\n    "deny": [\n      "Read(.env)"\n    ]\n  }\n}\n' > "$work/read-deny-none.json"
-[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 19 ] || read_planted=" none"
+[ "$(read_deny_missing "$work/read-deny-none.json" | wc -l | tr -d ' ')" = 23 ] || read_planted=" none"
 if [ ! -f "$settings" ]; then
   bad "the settings template is missing, so its Read deny rules can't be checked"
 elif [ -n "$(read_deny_missing "$settings")" ]; then
-  bad "the settings template doesn't deny the Read tool these credential stores or env files:" "$(read_deny_missing "$settings")"
+  bad "the settings template doesn't deny the Read tool these credential stores, env files or key files:" "$(read_deny_missing "$settings")"
 elif [ -n "$read_planted" ]; then
   bad "the Read deny check misses a planted case:$read_planted"
 else
-  ok "settings.json denies the Read tool the SSH folder, git's credentials, the gh CLI's config folders, Godot's export passwords and the env files"
+  ok "settings.json denies the Read tool the SSH folder, git's credentials, the gh CLI's config folders, Godot's export passwords, the env files and the key files"
 fi
 
 # The hook runs under macOS's bash 3.2 too (CLAUDE.md > Scripts), so it holds no bash 4 form: case conversion (${x,,}, ${x^^}),

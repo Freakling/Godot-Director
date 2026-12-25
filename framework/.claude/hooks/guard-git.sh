@@ -2275,7 +2275,8 @@ fi
 # Blocks shell reads of the credential stores: ~/.ssh (any key, known_hosts too), git's credentials
 # files, the gh CLI's config folders (.config/gh, or AppData's GitHub CLI) and the file where Godot keeps a game's
 # export passwords and keys (.godot/export_credentials.cfg), by its name in any folder. The env files (.env, .env.local and
-# the like, not .env.example and the other templates) are blocked by name in any folder too. A path is blocked when
+# the like, not .env.example and the other templates) and the key files (*.pem, *.key) are blocked by name in any folder too.
+# A path is blocked when
 # it is one of those or sits inside one, however it is written: ~/, $HOME/, ${HOME}/, /c/Users/<name>/,
 # C:\Users\<name>\ or relative. It also blocks the commands that print a stored credential (gh auth
 # token, gh auth status -t, git credential fill or get). A credential read in a conversation must be
@@ -2296,14 +2297,18 @@ store_arg_re='(^|[^[:alnum:]_.-])('"$cred_store_re"')'
 # An env file in a read's arguments is .env or .env.<suffix> as a whole word (.env.local, ./.env.production, "config/.env.staging"),
 # also beside a quote, a redirect or a wildcard (.env*); x.env is none, and the templates .env.example, .env.sample, .env.template
 # and .env.dist hold no values and stay readable. Bash's regexes have no negative lookahead, so cred_args tests each .env.<suffix>.
-dot_env_re='(^|[^[:alnum:]_.-])\.env'"([[:space:]\"';&|()<>*?]|\$)"
+# A key file is .pem or .key ending a word (certs/server.pem, deploy.key), so x.pub, x.keys and event.keycode are none. A
+# pattern is an argument too, so grep "event.key" is blocked: the arguments can't tell a pattern from a path.
+name_end="([[:space:]\"';&|()<>*?]|\$)"
+dot_env_re='(^|[^[:alnum:]_.-])\.env'"$name_end"
+pem_key_re='\.(pem|key)'"$name_end"
 env_re='(^|[^[:alnum:]_.-])\.env\.([^[:space:]"'"'"';&|<>()/]+)'
-# cred_args <arguments> [1]: 0 when the arguments of a read name a credential store or an env file. With a second argument of 1 (Bash, B52) an
+# cred_args <arguments> [1]: 0 when the arguments of a read name a credential store, an env file or a key file. With a second argument of 1 (Bash, B52) an
 # escaped space is a space inside the same word, so the store is also tested with each \ space read as a space (GitHub\ CLI).
 MSG_ANSI="an ANSI-C string (\$'...') holds an escape the guard can't decode (\\u, \\U, \\c and the rest, or a NUL or a byte past ASCII), and the text it spells can't be read: write the text out"
 cred_args() {
   local args="$1" sp="${2:-0}"
-  [[ $args =~ $store_arg_re ]] && return 0
+  [[ $args =~ $store_arg_re || $args =~ $pem_key_re ]] && return 0
   ((sp)) && [[ ${args//'\ '/ } =~ $store_arg_re ]] && return 0
   [[ $args == *.env* ]] || return 1
   [[ $args =~ $dot_env_re ]] && return 0
@@ -2475,7 +2480,7 @@ reads_cred_file() {
 shopt -s nocasematch
 if reads_cred_file; then
   shopt -u nocasematch
-  block "reading a credential store (~/.ssh, git's credentials, the gh CLI's token or Godot's export_credentials.cfg) or an env file (.env, .env.local; .env.example is fine) exposes a secret to the AI context, which must then be rotated"
+  block "reading a credential store (~/.ssh, git's credentials, the gh CLI's token or Godot's export_credentials.cfg), an env file (.env, .env.local; .env.example is fine) or a key file (*.pem, *.key) exposes a secret to the AI context, which must then be rotated"
 fi
 shopt -u nocasematch
 # gh auth token, gh auth status -t and git credential fill or get print a stored credential. Matched on the decoded words
