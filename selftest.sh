@@ -1021,6 +1021,14 @@ grep -q '^/tools/prototype\.sh$' "$src/examples/market-day/.gitignore" || wired=
 grep -q '^- \*\*A prototype tries a change before it.s built against the design\.\*\*' "$src/CHANGELOG.md" || wired="$wired CHANGELOG.md"
 [ -z "$wired" ] && ok "prototypes: the procedure, the skill and tools/prototype.sh exist, and the rules, the item format, the design procedure, the settings, the hooks and the docs name them" \
   || bad "prototypes aren't wired into:$wired"
+# A prototype's session opens differently in OpenClaw, which starts none in another folder (B95): Start step 4 names both
+# tools, and the removal takes OpenClaw's agents with it.
+_ps4="$(sed -n '/^4\. \*\*Open its session/,/^## /p' "$_pp")"
+[[ $_ps4 == *'in Claude Code, open a new terminal there and run `claude`'* && $_ps4 == *'In OpenClaw'* \
+  && $_ps4 == *'node .openclaw/setup.mjs --agent proto-<name> --apply'* && $_ps4 == *'openclaw gateway restart'* ]] \
+  && grep -qF 'openclaw agents delete <id>' "$_pp" \
+  && ok "prototype.md says how a prototype's session opens in Claude Code and in OpenClaw, and how its agents go" \
+  || bad "prototype.md says how a prototype's session opens in Claude Code and in OpenClaw, and how its agents go" "$_ps4"
 
 # The records gate (Director-Driven-Development T365): the pre-commit hook runs it before the check and before the gitleaks
 # scan can end the hook, the commit-msg hook hands its message to it, setup-clone installs that hook, and the check.cfg seed
