@@ -4,9 +4,15 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B35 · R1
+**Next IDs:** T63 · B36 · R1
 
 ## Queue
+
+### B35 · The OpenClaw doctor doesn't see a `contextTokens` limit below the model's context window · done · S · agent · med
+- Touches: framework/.openclaw/doctor.mjs, ONBOARDING.md, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw, give a model `contextWindow` 102400 and `contextTokens` 49152, and run the doctor → expected: it says that OpenClaw stops at the lower number / actual: it compares only `contextWindow`, and the conversation is summarised far too early
+- GDD: (none)
+- Source: Director-Driven-Development B117
 
 ### B34 · A few rare commands still get past the command guard · done · S · agent · low
 - Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
