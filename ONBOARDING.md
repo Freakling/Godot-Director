@@ -245,7 +245,7 @@ If the loops aren't decided yet, leave the placeholders, and add an agent item "
 1. Run `bash tools/check.sh` and report the result.
 2. Search for `{{` with `git grep -n "{{" -- '*.md' ':!.godot-director'` (the framework's own procedures and templates hold some). Only postponed template loops may remain, and only if an item exists for them. `git ls-files -o -i --exclude-standard -- '*.gdir-new' | grep '\.gdir-new$'` must print nothing (the grep drops nested clones, which `ls-files` lists as directories).
 3. Walk through the checks in `.godot-director/procedures/align.md`. List the mechanical fixes it finds, and write them after the human approves them; they go into the install commit.
-4. List every file created, changed or deleted (`git status`). That includes the `.uid` files Godot 4.4+ creates next to scripts, among them `tools/check.gd.uid`.
+4. List every file created, changed or deleted (`git status`). That includes the `.uid` files Godot 4.4+ creates next to scripts, among them `tools/check.gd.uid`. Then run `git config user.name` and `git config user.email`. If one prints nothing, ask the human which to use, say that both are saved in every commit, and set them for this project only once they answer (`git config user.name "<name>"`, without `--global`). Don't guess them.
 5. **Commit it all in one commit, after the human approves it and the fixes listed in step 3.**
    - Stage everything: `git add -A -- <those files>`.
    - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/pre-push .githooks/commit-msg`, plus `.claude/hooks/*.sh`.
