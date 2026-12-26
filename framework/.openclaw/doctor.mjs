@@ -114,6 +114,12 @@ if (OWN.length) fail(`files OpenClaw keeps for an agent are in the project: ${OW
 const skills = path.join(ROOT, ".agents", "skills");
 const names = fs.existsSync(skills) ? fs.readdirSync(skills).filter((n) => fs.existsSync(path.join(skills, n, "SKILL.md"))) : [];
 if (names.length) ok(`skills: ${names.length} in .agents/skills`); else fail("no skills in .agents/skills", "run Godot Director's install.sh with --tools openclaw, or claude,openclaw");
+// OpenClaw's menu at "/" shows the copies setup made in the workspace of the agent the human talks to.
+const sameSkill = (dir, n) => { try { return fs.readFileSync(path.join(dir, n, "SKILL.md")).equals(fs.readFileSync(path.join(skills, n, "SKILL.md"))); } catch { return false; } };
+for (const a of mains) {
+  const dir = path.join(path.resolve(expandHome(a.workspace ?? defaults.workspace ?? path.join(stateDir(), `workspace-${a.id}`))), "skills"), lacks = names.filter((n) => !sameSkill(dir, n));
+  if (lacks.length) warn(`skills: ${lacks.length} of them are missing or old in ${a.id}'s / menu (${lacks.slice(0, 3).join(", ")}${lacks.length > 3 ? ", ..." : ""})`, "node .openclaw/setup.mjs --workspaces copies them again");
+}
 
 // The plugin and its guards
 const files = (dir, rel = "") => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), `${rel}${e.name}/`) : [`${rel}${e.name}`])) : []);
