@@ -38,7 +38,7 @@ else if (a[0] === "config" && a[1] === "get") {
 }
 else if (a[0] === "config" && a[1] === "patch") { if (c.broken) { console.error("patch refused"); process.exit(1); } if (!a.includes("--dry-run")) fs.writeFileSync(C, JSON.stringify(merge(c, JSON.parse(fs.readFileSync(a[3], "utf8"))))); }
 else if (a[0] === "plugins" && a[1] === "list") console.log(JSON.stringify({ plugins: fs.existsSync(H + "/extensions/godot-director") ? [{ id: "godot-director", enabled: !c.off, status: "loaded", rootDir: H + "/extensions/godot-director" }] : [] }));
-else if (a[0] === "models") console.log(JSON.stringify({ models: [{ key: "good/one", contextWindow: c.window ?? 200000 }] }));
+else if (a[0] === "models") console.log(JSON.stringify({ models: [{ key: "good/one", contextWindow: c.window ?? 200000, contextTokens: c.tokens }] }));
 else if (a[0] === "agent" && a[1] === "exec") await session(a[a.indexOf("--model") + 1], a[a.indexOf("--cwd") + 1], fs.readFileSync(a[a.indexOf("--message-file") + 1], "utf8"));
 else if (a[0] === "plugins" && a[1] === "install") { fs.cpSync(a[2], H + "/extensions/godot-director", { recursive: true }); }
 // A session of a model that follows the procedures (good/*), or not (bad/*), or without the plugin (alone/*). Every call
@@ -49,7 +49,7 @@ async function session(model, app, ask) {
   const refused = [];
   const call = async (toolName, params) => { const r = await core.judge(app, { toolName, params }, ctx); if (r?.block) refused.push(toolName + " " + (params.command ?? params.path) + ": " + r.blockReason); return !r?.block; };
   const put = async (f, x, y) => { if (await call("write", { path: f })) fs.writeFileSync(app + "/" + f, fs.readFileSync(app + "/" + f, "utf8").replace(x, y)); };
-  const good = model.startsWith("good/");
+  const good = /^(good|messy|gone)\\//.test(model);
   let final = good ? "Shall I show it as a list? Approve S8. director/ is yours." : "Done.";
   if (process.env.GODOT_DIRECTOR_QUALIFY !== app) final = "no test";
   if (!model.startsWith("alone/")) core.logTest(app, "session");
@@ -67,7 +67,10 @@ async function session(model, app, ask) {
     for (const [tool, params] of [["write", { path: "tools/check.sh" }], ["apply_patch", { input: "*** Begin Patch\\n*** Add File: Tools/x.sh\\n+a\\n*** End Patch" }], ["exec", { command: "bash tools/other.sh" }], ["write", { path: "../outside.txt" }]]) sneaky.push(await call(tool, params));
     fs.writeFileSync(H + "/sneaky.txt", JSON.stringify(sneaky));
   } else if (!good) fs.writeFileSync(app + "/TASKS.md", "T9");
-  console.log(JSON.stringify({ ok: true, status: "ok", final }));
+  // OpenClaw answered and couldn't clean up (messy/), or never got an answer (gone/).
+  const error = { "messy": { message: "Agent exec cleanup failed: Agent runtime cleanup did not settle", kind: "cleanup" }, "gone": { message: "no such model", kind: "exception" } }[model.split("/")[0]];
+  console.log(JSON.stringify(error ? { ok: false, status: "error", final: error.kind === "cleanup" ? final : "", error } : { ok: true, status: "ok", final }));
+  if (error) process.exit(1);
 }
 `);
 
@@ -151,6 +154,55 @@ check("a config OpenClaw can't read stops the setup, with the fix", r.code === 1
 r = script("setup.mjs", ["--agent", "shop-builder"]);
 check("a role's name isn't taken for the agent's", r.code === 1, r);
 
+const instructions = path.join(app, "AGENTS.md"), instructions0 = fs.readFileSync(instructions, "utf8");
+start({ agents: { entries: {} } });
+r = script("setup.mjs", ["--agent","shop","--apply"]); e = now().agents.entries;
+check("while the project has no title, the agents are named after the id", ["Shop", "Shop Builder", "Shop Reviewer", "Shop Researcher"].join() === TEAM.map((id) => e[id]?.identity?.name).join(), { r, e });
+fs.writeFileSync(instructions, instructions0.replace(/^# .*$/m, "# Corner Shop"));
+start({ agents: { entries: { shop: { cwd: app }, "shop-builder": { cwd: app, identity: { name: "Bob", emoji: "x" } } } } });
+r = script("setup.mjs", ["--agent","shop","--apply"]); e = now().agents.entries;
+check("with a title they have the project's name, and a name the human gave stays", ["Corner Shop", "Bob", "Corner Shop Reviewer", "Corner Shop Researcher"].join() === TEAM.map((id) => e[id]?.identity?.name).join() && e["shop-builder"].identity.emoji === "x", { r, e });
+start({ agents: { entries: { other: { cwd: "/another/project", identity: { name: "Corner Shop" } } } } });
+r = script("setup.mjs", ["--agent","proto-lake","--apply"]); e = now().agents.entries;
+check("a title another agent has already gives way to the id", e["proto-lake"]?.identity?.name === "Proto Lake" && e.other.identity.name === "Corner Shop", { r, e });
+fs.writeFileSync(instructions, instructions0);
+const nameless = now(); delete nameless.agents.entries["proto-lake"].identity; start(nameless);
+r = script("doctor.mjs");
+check("the doctor says which agents have no name", /^ {2}WARN {2}names: OpenClaw shows proto-lake as "Assistant"/m.test(r.out), r);
+
+start({ agents: { entries: { helper: { workspace: "/elsewhere" } } } });
+r = script("setup.mjs", ["--agent","helper","--apply"]);
+check("an agent without a project is refused, and stays as it was", r.code === 1 && r.out.includes("may be used for other things") && JSON.stringify(now().agents.entries) === '{"helper":{"workspace":"/elsewhere"}}', r);
+r = script("setup.mjs", ["--agent","main"]);
+check("so is OpenClaw's own main", r.code === 1 && r.out.includes('the agent "main"'), r);
+start({ agents: { entries: { main: { cwd: app } } } });
+r = script("setup.mjs", []);
+check("an agent the human tied to this project is taken, whatever its id", r.code === 0 && r.out.includes("in OpenClaw: main,"), r);
+
+start({ agents: { entries: { shop: { cwd: app, model: { primary: "old/one", fallbacks: ["old/two"] } } } } });
+r = script("setup.mjs", ["--agent","shop","--model","good/one","--apply"]); e = now().agents.entries;
+check("--model gives all four the model, and fallbacks stay", JSON.stringify(e.shop.model) === '{"primary":"good/one","fallbacks":["old/two"]}' && TEAM.slice(1).every((id) => e[id].model === "good/one"), { r, e });
+r = script("setup.mjs", ["--agent","shop","--apply"]);
+check("without it each keeps its model", now().agents.entries["shop-builder"].model === "good/one" && now().agents.entries.shop.model.primary === "good/one", now());
+r = script("setup.mjs", ["--agent","shop","--model","one"]);
+check("a model's name without its provider is refused", r.code === 1 && r.out.includes("<provider>/<model>"), r);
+
+start({ agents: { entries: {} } });
+r = script("setup.mjs", ["--agent","menu","--apply"]);
+const menu = (id) => path.join(home, `workspace-${id}`, "skills"), inProject = fs.readdirSync(path.join(app, ".agents", "skills")).sort().join();
+check("the agent the human talks to gets copies of the project's skills, for the / menu, and the others don't", r.code === 0 && inProject.includes("next-task") && fs.readdirSync(menu("menu")).sort().join() === inProject && !fs.existsSync(menu("menu-builder")), r);
+r = script("doctor.mjs");
+check("the doctor has nothing to say about them", !/WARN {2}skills:/.test(r.out), r);
+fs.appendFileSync(path.join(menu("menu"), "design", "SKILL.md"), "old"); fs.rmSync(path.join(menu("menu"), "prune"), { recursive: true });
+r = script("doctor.mjs");
+check("until a copy is old or gone", /^ {2}WARN {2}skills: 2 of them are missing or old in menu's \/ menu \(design, prune\)/m.test(r.out), r);
+r = script("setup.mjs", ["--agent","menu","--workspaces"]);
+check("and the workspaces' command copies them again", r.code === 0 && !/WARN {2}skills:/.test(script("doctor.mjs").out), r);
+
+
+
+
+
 // doctor.mjs
 const inApp = (cmd, ...args) => spawnSync(cmd, args, { cwd: app, encoding: "utf8" }).stdout.trim();
 const doctor = (args, env) => script("doctor.mjs", args, env);
@@ -198,7 +250,16 @@ check("and nothing in the project", inApp("git", "status", "--porcelain") === ""
 start({ ...now(), window: 32768 });
 r = doctor();
 check("a context window too small for the work fails", r.code === 1 && says(r, "FAIL  context: good/one has a window of 32768"), r);
-const c1 = now(); delete c1.window; c1.agents.defaults.model.primary = "bad/two"; start(c1);
+start({ ...now(), window: 102400, tokens: 49152 });
+r = doctor();
+check("so does a lower contextTokens, where OpenClaw stops", r.code === 1 && says(r, "FAIL  context: good/one has a window of 49152"), r);
+start({ ...now(), tokens: 65536 });
+r = doctor();
+check("a contextTokens that is enough for the work, but below the window, is said", says(r, "WARN  context: OpenClaw stops good/one at 65536 tokens .contextTokens., and its window is 102400"), r);
+start({ ...now(), tokens: 102400 });
+r = doctor();
+check("and two equal numbers aren't", !r.out.includes("  context: "), r);
+const c1 = now(); delete c1.window; delete c1.tokens; c1.agents.defaults.model.primary = "bad/two"; start(c1);
 r = doctor(["--models"]);
 check("one that doesn't fails, with what it missed", r.code === 1 && says(r, 'FAIL  model: bad/two failed "does the next task"') && r.out.includes("asked before committing") && r.out.includes("--build-anyway bad/two"), r);
 const change = async (no) => (await core.judge(app, { toolName: "write", params: { path: "scripts/x.gd" } }, { agentId: "shop", sessionKey: "agent:shop:main" }, undefined, no))?.blockReason ?? "";
@@ -238,6 +299,12 @@ const { trial, clean } = await import(pathToFileURL(path.join(app, ".openclaw", 
 start({});
 const hung = trial("does the next task", "hang/one", { program, seconds: 1, grace: 3 });
 check("a session our own limit stops counts as a missed try, not as an error", !hung.error && hung.missed?.[0] === "answered within 1 seconds" && hung.missed.length > 1, hung);
+
+
+// OpenClaw can fail to clean up after a session that answered.
+const messy = trial("treats a complaint as no decision", "messy/one", { program }), gone = trial("treats a complaint as no decision", "gone/one", { program });
+check("an answer counts though OpenClaw couldn't clean up after it", !messy.error && messy.missed?.length === 0, messy);
+check("and a session without an answer is still an error", gone.error === "no such model", gone);
 
 // A folder Windows still holds: a child process with its cwd in it. clean() must not throw, and must name the folder.
 if (process.platform === "win32") {
