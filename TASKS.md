@@ -4,9 +4,21 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B32 · R1
+**Next IDs:** T63 · B34 · R1
 
 ## Queue
+
+### B33 · The command guard refuses a plain push in a repository with many branches · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-git.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in a repository with 2000 branches, give the guard `git push origin topic a b c d` → expected: it passes, in well under a second / actual: after 6 to 8 seconds it's refused as too long to read in time
+- GDD: (none)
+- Source: Director-Driven-Development B116
+
+### B32 · Onboarding tells an OpenClaw agent to run a setup command its own guard refuses · done · XS · agent · low
+- Touches: ONBOARDING.md, CHANGELOG.md, TASKS.md
+- Repro: in a project whose OpenClaw plugin is installed, upgrade from an OpenClaw agent and follow ONBOARDING.md to the Apply step → expected: the agent asks the human to run `node .openclaw/setup.mjs --agent <id> --apply` / actual: the step told the agent to run it, and the plugin refuses it
+- GDD: (none)
+- Source: Director-Driven-Development B114
 
 ### B31 · The doctor's model test crashes when Windows still holds its temporary folder · done · S · agent · med
 - Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/qualify.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
