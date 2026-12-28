@@ -4142,7 +4142,7 @@ for gs in "${gsegs[@]}"; do
         elif [[ $a =~ ^--fi(l|le)?(=(.*))?$ ]]; then
           if [[ -n ${BASH_REMATCH[2]} ]]; then v="${BASH_REMATCH[3]}"; else v="${w[k+1]:-}"; fi
         else continue; fi
-        [[ $v == - ]] || block "git commit -F and --file read any file on the machine; give the message on stdin: git commit -F - <<'EOF'"
+        [[ $v == - ]] || block "git commit -F and --file read any file on the machine; give the message with -m, one -m for each paragraph"
       done ;;
     diff)
       for ((k++; k < n; k++)); do
