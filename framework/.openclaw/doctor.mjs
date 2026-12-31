@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, WORKSPACE_FILES, inside, json, openclaw, options, slash } from "./openclaw.mjs";
+import { ROOT, WORKSPACE_FILES, inside, json, openclaw, options, slash, SUMMARY_LIMIT, SUMMARY_SECONDS, slowSummaries } from "./openclaw.mjs";
 import { agentsOf, expandHome, roleOf, runBash, stateDir } from "./plugin/core.js";
 import { godotFrom, missing } from "./programs.mjs";
 import { SCENARIOS, qualify } from "./qualify.mjs";
@@ -197,6 +197,9 @@ for (const model of new Set([...used, ...todo])) {
     ? `use another model, or let it build anyway: node .openclaw/doctor.mjs --build-anyway ${model}`
     : "node .openclaw/doctor.mjs --models");
 }
+const slow = slowSummaries([...used, ...todo], config, run);
+if (slow.models.length) warn(`long conversations: ${slow.models.join(", ")} runs on your own machine or network, and OpenClaw gives up on summarising a full conversation after ${slow.seconds} seconds without output; the agent can then go silent, with no message`,
+  `with a slow model, raise ${SUMMARY_LIMIT}, which holds for all your agents: node .openclaw/setup.mjs --summary-seconds ${SUMMARY_SECONDS} shows the change, and --apply makes it; then openclaw gateway restart`);
 if (!used.length) fail("model: OpenClaw names no model for this project's agent", "choose one with openclaw models set <provider/model>");
 
 console.log(`\n${failed ? `${failed} to fix` : "All good"}${warned ? `, ${warned} to know about` : ""}.`);

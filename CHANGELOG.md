@@ -14,6 +14,8 @@ Each entry lists what changed. **Upgrade steps** at the end of an entry cover bo
 - **Autoplay and the screen capture play no sound.** They run Godot with its silent audio driver, so a computer without a working sound device no longer makes a run fail. A run with a window also no longer waits for the display, so long waits pass quickly.
 - **Autoplay shows Godot's own error when a file doesn't compile.** When a mistake in your scenarios, adapter or invariants stops a run, the output now names the file, the line and what Godot says about it. Before, it only said that the file is missing or doesn't compile.
 - **A short guide to writing a scenario,** in `procedures/autoplay.md`: which kind to pick, an example of each kind of step, how to play until something happens instead of working out when it will, and how a project adds an action of its own. The builder's procedure points to it.
+- **OpenClaw with a local model: you're told when a long conversation may go silent.** OpenClaw summarises a conversation that gets long, and gives up when the model writes nothing for 180 seconds. A slow model on your own machine can need longer than that, and the agent then stops with no message in the chat. The setup and the doctor (`node .openclaw/doctor.mjs`) now say so when a model runs on your own computer or network and the limit is still that low.
+  - **Raising the limit is your choice,** because OpenClaw has one such setting for all your agents. `node .openclaw/setup.mjs --summary-seconds 900` shows the change, and `--apply` with it makes the change.
 
 ## 4.14.2 (2026-12-29)
 

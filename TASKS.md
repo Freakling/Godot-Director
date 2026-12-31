@@ -4,9 +4,16 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T67 · B45 · R1
+**Next IDs:** T68 · B45 · R1
 
 ## Queue
+
+### T67 · The setup check warns when a slow local model has too little time to summarise a long conversation · done · S · agent
+- Depends on: -
+- Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/doctor.mjs, framework/.openclaw/setup.mjs, tests/openclaw-scripts.mjs, ONBOARDING.md, CHANGELOG.md, TASKS.md
+- Done when: when a model the project's agents use is served on the user's own computer or network and OpenClaw's time limit for summarising is at its default or lower, the doctor warns that a long conversation can stop without a message, and names the setting and a higher value (test) · onboarding offers to raise it, shows the change first and makes it only on the user's yes (test) · a model in the cloud, or a limit already raised, gives no warning (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T417
 
 ### T66 · A short guide to writing a scenario · done · S · agent
 - Depends on: T63
