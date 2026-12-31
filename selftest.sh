@@ -872,10 +872,10 @@ done
 wired=""
 for _t in 'install.sh" --detect .' '--tools <claude|openclaw|claude,openclaw|none>' 'let them confirm which assistants' \
     'node .openclaw/setup.mjs --agent <id> --apply' 'openclaw gateway restart' 'node .openclaw/doctor.mjs --models' \
-    'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
+    '--summary-seconds 900' 'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
   grep -qF -- "$_t" "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md($_t)"
 done
-grep -qF "options([\"agent\", \"openclaw\", \"also\", \"model\"], [\"apply\", \"workspaces\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
+grep -qF "options([\"agent\", \"openclaw\", \"also\", \"model\", \"summary-seconds\"], [\"apply\", \"workspaces\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
 grep -qF '"build-anyway", "openclaw"], ["models",' "$src/framework/.openclaw/doctor.mjs" && grep -qF 'All good' "$src/framework/.openclaw/doctor.mjs" || wired="$wired doctor.mjs(options)"
 for _t in 'Built and tested on Claude Code, and on OpenClaw on Windows' '.openclaw/plugin/' '.agents/skills/' '### With OpenClaw' 'Approve S7'; do
   grep -qF -- "$_t" "$src/README.md" || wired="$wired README.md($_t)"
