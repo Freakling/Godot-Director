@@ -2,7 +2,7 @@
 
 Each entry lists what changed. **Upgrade steps** at the end of an entry cover both framework fixes and game-owned file updates (AGENTS.md, TASKS.md, the GDD), so every project reaches the same capability level after upgrading. Onboarding carries them out; the fast upgrade mode runs only these steps, and the full mode also re-checks everything as if newly installed.
 
-## Unreleased
+## 4.15.0 (2026-12-31)
 
 - **An autoplay scenario can play a game in real time.** A scripted scenario can now let game time pass, hold a key down, pass over an action that isn't available at that moment, and repeat a step or a group of steps until something happens. Before, it was a fixed list of actions, which only suits a game in turns. `tools/autoplay_catalog.gd` describes the format, and scenarios you already have play as before.
   - **A misspelt field is named** when the scenarios are listed or played, and so is any other mistake in the new ones.
