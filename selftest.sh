@@ -8054,6 +8054,19 @@ done
 [ "$(printf '%s\n' "$out" | grep -c 'FAIL: ')" = "17" ] && ok "and nothing else is" || bad "nothing else is named" "$out"
 cp "$work/saved-scenarios" tools/autoplay_scenarios.gd; cp "$work/saved-adapter" tools/autoplay_adapter.gd
 rm -f tools/workshop.gd tools/workshop.gd.uid
+# A project file that doesn't compile: Godot's own error, with its file and line, under the FAIL line.
+echo "Godot's own errors in autoplay"
+for file in scenarios adapter invariants; do
+  cp "tools/autoplay_$file.gd" "$work/saved-broken"
+  printf '\n\nfunc broken() -> void:\n\tvar x: int = nothing_here\n\tprint(x)\n' >> "tools/autoplay_$file.gd"
+  line="$(grep -n 'nothing_here' "tools/autoplay_$file.gd" | cut -d: -f1)"
+  out="$(bash tools/autoplay.sh trade_week --no-images 2>&1)"; expect_status "autoplay fails when the $file file doesn't compile" 1 $? "$out"
+  expect_output "and shows Godot's error with its line" "^  tools/autoplay_$file\.gd:$line: .*nothing_here" "$out"
+  cp "$work/saved-broken" "tools/autoplay_$file.gd"
+done
+printf '\n}\n' >> tools/autoplay_scenarios.gd
+out="$(bash tools/autoplay.sh --list 2>&1)"; expect_output "--list shows it too" '^  tools/autoplay_scenarios\.gd:[0-9]+: Closing "\}"' "$out"
+cp "$work/saved-scenarios" tools/autoplay_scenarios.gd
 # Both start Godot with its silent audio driver: a stand-in notes the arguments and runs the real one.
 echo "autoplay and the screen capture without sound"
 cat > "$work/godot-args" <<ARGS

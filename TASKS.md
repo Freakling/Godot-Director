@@ -4,9 +4,16 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T65 · B45 · R1
+**Next IDs:** T66 · B45 · R1
 
 ## Queue
+
+### T65 · Autoplay shows Godot's own error when a project file doesn't compile · done · XS · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: when the scenarios, the adapter or the invariants file doesn't compile, the output shows Godot's error with its file and line under the `FAIL` line (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T415
 
 ### T64 · Autoplay and the screen capture run without a sound device · done · XS · agent
 - Depends on: -

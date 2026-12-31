@@ -214,6 +214,15 @@ printf '%s\n' "ObjectDB instances leaked at exit" "resources still in use at exi
 [ -f tools/check.ignore ] && grep -v '^[[:space:]]*#' tools/check.ignore | grep -v '^[[:space:]]*$' >> "$state_dir/autoplay_allow.txt"
 
 play_log="$state_dir/autoplay.log"
+# compile_errors <log>: when a FAIL line says that a project file doesn't compile, Godot's own errors with
+# their file and line, the first five.
+compile_errors() {
+  printf '%s\n' "$1" | grep -q "^GDIR-AUTOPLAY-FAIL: .*doesn't compile" || return 0
+  printf '%s\n' "$1" | awk '
+    want { want = 0; if ($0 ~ /^[ \t]+at: /) { where = $0; sub(/^.*\(/, "", where); sub(/\).*$/, "", where); sub(/^res:\/\//, "", where); line = where ": " line }
+           if (!(line in seen) && count < 5) { seen[line] = 1; count++; print "  " line } }
+    /^(SCRIPT )?ERROR: .*(Parse|Compile) Error: / { line = $0; sub(/^.*(Parse|Compile) Error: /, "", line); want = 1 }'
+}
 # play <args...>: one Godot run of tools/autoplay.gd; prints its lines and returns 0, 1 or 3.
 play() {
   local status log errors
@@ -238,9 +247,11 @@ play() {
   fi
   if [ "$list" -eq 1 ]; then
     printf '%s\n' "$log" | sed -n -e 's/^GDIR-AUTOPLAY-LIST: //p' -e 's/^GDIR-AUTOPLAY-FAIL: /autoplay: FAIL: /p'
+    compile_errors "$log"
     [ "$status" -eq 0 ] && return 0 || return 1
   fi
   printf '%s\n' "$log" | sed -n -e 's/^GDIR-AUTOPLAY: /autoplay: /p' -e 's/^GDIR-AUTOPLAY-FAIL: /autoplay: FAIL: /p'
+  compile_errors "$log"
   [ "$status" -eq 124 ] && echo "autoplay: FAIL: Godot timed out after ${limit}s (AUTOPLAY_TIMEOUT)" && return 1
   if [ "$status" -eq 0 ] && ! printf '%s\n' "$log" | grep -qE '^GDIR-AUTOPLAY: .* (finding|skipped)'; then
     echo "autoplay: FAIL: tools/autoplay.gd didn't finish (see $play_log)"
