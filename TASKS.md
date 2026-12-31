@@ -4,9 +4,16 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T64 · B45 · R1
+**Next IDs:** T65 · B45 · R1
 
 ## Queue
+
+### T64 · Autoplay and the screen capture run without a sound device · done · XS · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.sh, framework/tools/ui_capture.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: both start Godot with its silent audio driver, so a computer without a working sound device gives no error and a run plays no sound out loud (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T414
 
 ### T63 · A scenario can wait, hold a key and play until something happens · done · L · agent
 - Depends on: -

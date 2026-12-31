@@ -8054,6 +8054,19 @@ done
 [ "$(printf '%s\n' "$out" | grep -c 'FAIL: ')" = "17" ] && ok "and nothing else is" || bad "nothing else is named" "$out"
 cp "$work/saved-scenarios" tools/autoplay_scenarios.gd; cp "$work/saved-adapter" tools/autoplay_adapter.gd
 rm -f tools/workshop.gd tools/workshop.gd.uid
+# Both start Godot with its silent audio driver: a stand-in notes the arguments and runs the real one.
+echo "autoplay and the screen capture without sound"
+cat > "$work/godot-args" <<ARGS
+#!/usr/bin/env bash
+printf '%s\\n' "\$*" >> "$work/godot-args.txt"
+exec "$godot" "\$@"
+ARGS
+chmod +x "$work/godot-args"
+out="$(GODOT_BIN="$work/godot-args" bash tools/autoplay.sh trade_week --no-images 2>&1)"; expect_status "autoplay runs through the stand-in" 0 $? "$out"
+out="$(GODOT_BIN="$work/godot-args" bash tools/ui_capture.sh shop --no-images 2>&1)"; expect_status "and so does the screen capture" 0 $? "$out"
+for script in autoplay ui_capture; do
+  grep -- "--script tools/$script.gd" "$work/godot-args.txt" | grep -q -- '--audio-driver Dummy' && ok "$script.sh plays without sound" || bad "$script.sh plays without sound" "$(cat "$work/godot-args.txt")"
+done
 }
 
 l_autoplay2_a() {

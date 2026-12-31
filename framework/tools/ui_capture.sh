@@ -185,7 +185,8 @@ if command -v cygpath >/dev/null 2>&1; then APPDATA="$(cygpath -w "$user_dir")";
 XDG_DATA_HOME="$user_dir"
 export APPDATA XDG_DATA_HOME
 # A relative script path on purpose: Git Bash would rewrite some res:// forms.
-run_godot "$state_dir/ui_capture.log" "$wrapper" $display_args --path . --script tools/ui_capture.gd -- "$@"
+# --audio-driver Dummy: no sound, so a machine without a working sound device prints no error.
+run_godot "$state_dir/ui_capture.log" "$wrapper" $display_args --audio-driver Dummy --path . --script tools/ui_capture.gd -- "$@"
 status=$?
 
 esc="$(printf '\033')"

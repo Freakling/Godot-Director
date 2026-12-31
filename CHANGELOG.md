@@ -11,6 +11,7 @@ Each entry lists what changed. **Upgrade steps** at the end of an entry cover bo
   - **Upgrade steps:** none.
 - **Autoplay waits when the player has nothing to do for a moment.** When no action is offered, every kind of scenario now waits, and reports `no-actions` only after 10 seconds of game time. Before, it ended the run at once, also when everybody in the game was only busy for a few seconds.
   - **Upgrade steps:** none. If your game has longer moments without an action, set `no_action_seconds` in the `_init()` of `tools/autoplay_scenarios.gd`.
+- **Autoplay and the screen capture play no sound.** They run Godot with its silent audio driver, so a computer without a working sound device no longer makes a run fail. A run with a window also no longer waits for the display, so long waits pass quickly.
 
 ## 4.14.2 (2026-12-29)
 

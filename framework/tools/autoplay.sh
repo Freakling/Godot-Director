@@ -220,7 +220,9 @@ play() {
   # A relative script path on purpose: Git Bash would rewrite some res:// forms.
   # --fixed-fps: every frame advances the game by 1/60 s, so Tweens, Timers and physics move the
   # same on every run, headless or not, however fast the machine is.
-  run_godot "$play_log" "$wrapper" $display_args --fixed-fps 60 --path . --script tools/autoplay.gd -- "$@"
+  # --audio-driver Dummy: no sound, so a machine without a working sound device prints no error.
+  # --disable-vsync: a window doesn't wait for the display, so a long wait in a scenario passes quickly.
+  run_godot "$play_log" "$wrapper" $display_args --audio-driver Dummy --disable-vsync --fixed-fps 60 --path . --script tools/autoplay.gd -- "$@"
   status=$?
   log="$(tr -d '\r' < "$play_log" | sed "s/${esc}\[[0-9;]*m//g")"
   if [ "$status" -eq 3 ]; then
