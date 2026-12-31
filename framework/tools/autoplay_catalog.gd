@@ -18,10 +18,35 @@ extends RefCounted
 ##   skip_views        Array of catalog ids smoke doesn't open (a game over screen, say)
 ##   steps             int: the most actions it takes (default 200)
 ## scripted: an ordered list of actions, with an expect after each.
-##   actions  Array of {"do": action id, "repeat": n (default 1), "expect": ...}. The expect is
-##            checked after the action (after the last repeat): a Dictionary of keys the adapter's
-##            state() must have with these values ("view" is the current view's catalog id), or a
-##            Callable(state: Dictionary) -> bool.
+##   actions  Array of steps. A step is one of:
+##              {"do": action id}      performs the action
+##              {"wait": seconds}      lets that much game time pass with no input
+##              {"steps": [step, ...]} plays a group of steps, which may hold groups
+##            and may also have:
+##              "repeat": n            how many times (default 1)
+##              "until": condition, "at_most": n
+##                                     instead of repeat: again until the condition holds, which is
+##                                     checked before the first try and after each one. When it
+##                                     doesn't hold after n tries, the run ends with a finding
+##              "expect": condition    checked after the step (after the last repeat)
+##            and with "do" only:
+##              "hold": seconds        keeps the key or button of an `input` action down that long
+##              "optional": true       passes over the step, and its expect, when the action isn't
+##                                     offered at that moment
+##            A condition is a Dictionary of keys the adapter's state() must have with these values
+##            ("view" is the current view's catalog id), or a Callable(state: Dictionary) -> bool.
+##            After an action that keeps everybody busy (nothing is offered), a condition that doesn't
+##            hold yet is judged when something is offered again. A step or group that ends with an
+##            optional action or a wait is judged at once. A try in which everything is passed over
+##            counts, and lasts one frame, so put a wait in a group of optional steps.
+##            Seconds are game time, at the 60 frames a second autoplay runs at, so a slow computer
+##            waits the same number of frames. A game in real time, as an example: gather wood
+##            whenever that's possible, half a second apart, until there is enough, in at most 60 tries:
+##              {"steps": [{"do": "gather", "optional": true}, {"wait": 0.5}],
+##                  "until": func(state: Dictionary) -> bool: return int(state["wood"]) >= 10, "at_most": 60}
+##            While nothing at all is offered, a "do" that isn't optional waits (no_action_seconds,
+##            below); when other actions are offered but not this one, that's a finding.
+##            Each action and each wait is a step of the run, with a number. A step passed over isn't.
 ## strategy: picks among the legal actions for `steps` actions or until the run is over.
 ##   strategy  "random" (weighted), "greedy" (the highest `score`) or "end_turn" (the progress
 ##             action whenever it's offered and nothing blocks it, else a random one)
@@ -31,12 +56,17 @@ extends RefCounted
 ##             picks nothing (smoke then plays the progress action, a strategy ends)
 ##   score     Callable(action: Dictionary, state: Dictionary) -> float, required for greedy; ties
 ##             go to the action listed first
-## --steps N caps every scenario at N actions.
+## --steps N caps every scenario at N steps.
 
 const KEYS: PackedStringArray = ["id", "title", "kind", "seed", "turns", "actions_per_turn", "skip_views",
 	"steps", "actions", "strategy", "weights", "score"]
 const KINDS: PackedStringArray = ["smoke", "scripted", "strategy"]
 const STRATEGIES: PackedStringArray = ["random", "greedy", "end_turn"]
+const STEP_KEYS: PackedStringArray = ["do", "wait", "steps", "repeat", "until", "at_most", "expect", "hold", "optional"]
+## The step keys beside which an unknown key is an error. A step with only do, repeat and expect may
+## carry other keys (a note, say), as scenarios have always been allowed to, unless one looks like a
+## misspelling of these.
+const STRICT_KEYS: PackedStringArray = ["wait", "steps", "until", "at_most", "hold", "optional"]
 
 ## The seed a scenario plays with when neither --seed nor its own `seed` gives one.
 var default_seed: int = 1
@@ -51,7 +81,12 @@ var settle_frames: int = 3
 var tween_frames: int = 300
 ## Progress blocked across this many actions, with nothing offered that unblocks it, is a softlock.
 var softlock_actions: int = 10
-## A step (the action and its settle frames) slower than this, in seconds, is a finding.
+## Nothing offered for this long, in seconds of game time, while the run isn't over, is a finding;
+## until then the run waits. Ten seconds outlasts most moments in which a player can only watch (an
+## animation, everybody busy), and is about when a player starts to think the game has stopped. Set
+## it higher for a game with longer ones; 0 makes it a finding at once.
+var no_action_seconds: float = 10.0
+## An action (with its settle frames, without a hold) slower than this, in seconds, is a finding.
 var step_seconds: float = 5.0
 ## A step that hasn't finished after this many seconds stops the run.
 var stuck_seconds: float = 60.0
@@ -99,16 +134,7 @@ func checked_scenarios() -> Array:
 			if not (raw.get("actions", null) is Array) or (raw["actions"] as Array).is_empty():
 				problems.append("a scripted scenario needs actions: an Array of {\"do\": action id, \"expect\": ...}")
 			else:
-				var number: int = 0
-				for item: Variant in (raw["actions"] as Array):
-					number += 1
-					var step: Dictionary = item if item is Dictionary else {}
-					if str(step.get("do", "")).is_empty():
-						problems.append("action %d needs \"do\": an action id" % number)
-					if step.has("repeat") and not (step["repeat"] is int and int(step["repeat"]) >= 1):
-						problems.append("action %d: repeat must be a whole number, 1 or more" % number)
-					if step.has("expect") and not (step["expect"] is Dictionary or step["expect"] is Callable):
-						problems.append("action %d: expect must be a Dictionary or a Callable(state) -> bool" % number)
+				problems.append_array(_step_problems(raw["actions"], ""))
 		elif kind == "strategy":
 			var strategy: String = str(raw.get("strategy", ""))
 			if not STRATEGIES.has(strategy):
@@ -131,3 +157,71 @@ func checked_scenarios() -> Array:
 	elif smokes > 1:
 		errors.append("tools/autoplay_scenarios.gd: only one smoke scenario, please (%d found)" % smokes)
 	return [entries, errors]
+
+
+## What's wrong with a scripted scenario's steps, groups included: step 2 of action 3 is "action 3.2".
+func _step_problems(items: Array, prefix: String) -> PackedStringArray:
+	var problems: PackedStringArray = PackedStringArray()
+	var index: int = 0
+	for item: Variant in items:
+		index += 1
+		var number: String = prefix + str(index)
+		var where: String = "action %s: " % number
+		var step: Dictionary = item if item is Dictionary else {}
+		var kinds: int = 0
+		for key: String in ["do", "wait", "steps"]:
+			kinds += 1 if step.has(key) else 0
+		if kinds == 0 or (step.has("do") and str(step["do"]).is_empty()):
+			problems.append("action %s needs \"do\": an action id (or \"wait\": seconds, or \"steps\": an Array of steps)" % number)
+		elif kinds > 1:
+			problems.append(where + "do, wait and steps can't go together; use one step for each")
+		if step.has("wait") and not _is_seconds(step["wait"]):
+			problems.append(where + "wait must be a number of seconds above 0")
+		if step.has("steps"):
+			if not (step["steps"] is Array) or (step["steps"] as Array).is_empty():
+				problems.append(where + "steps must be an Array of at least one step")
+			else:
+				problems.append_array(_step_problems(step["steps"], number + "."))
+		if step.has("hold"):
+			if not step.has("do"):
+				problems.append(where + "hold goes with \"do\"")
+			elif not _is_seconds(step["hold"]):
+				problems.append(where + "hold must be a number of seconds above 0")
+		if step.has("optional"):
+			if not step.has("do"):
+				problems.append(where + "optional goes with \"do\"")
+			elif not (step["optional"] is bool):
+				problems.append(where + "optional must be true or false")
+		if step.has("repeat") and not (step["repeat"] is int and int(step["repeat"]) >= 1):
+			problems.append(where + "repeat must be a whole number, 1 or more")
+		if step.has("until"):
+			if not (step["until"] is Callable or (step["until"] is Dictionary and not (step["until"] as Dictionary).is_empty())):
+				problems.append(where + "until must be a Dictionary with at least one key, or a Callable(state) -> bool")
+			if not step.has("at_most"):
+				problems.append(where + "until needs at_most: the most times to try")
+			if step.has("repeat"):
+				problems.append(where + "until goes with at_most, not with repeat")
+		elif step.has("at_most"):
+			problems.append(where + "at_most goes with until")
+		if step.has("at_most") and not (step["at_most"] is int and int(step["at_most"]) >= 1):
+			problems.append(where + "at_most must be a whole number, 1 or more")
+		if step.has("expect") and not (step["expect"] is Dictionary or step["expect"] is Callable):
+			problems.append(where + "expect must be a Dictionary or a Callable(state) -> bool")
+		var strict: bool = false
+		for key: String in STRICT_KEYS:
+			strict = strict or step.has(key)
+		if strict:
+			for key: Variant in step:
+				if not STEP_KEYS.has(str(key)):
+					problems.append(where + "unknown key '%s' (known: %s)" % [key, ", ".join(STEP_KEYS)])
+		else:
+			for key: Variant in step:
+				for known: String in STRICT_KEYS:
+					if not STEP_KEYS.has(str(key)) and str(key).to_lower().similarity(known) >= 0.6:
+						problems.append(where + "unknown key '%s': did you mean %s?" % [key, known])
+						break
+	return problems
+
+
+func _is_seconds(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) > 0.0

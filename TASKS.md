@@ -4,9 +4,16 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B45 · R1
+**Next IDs:** T64 · B45 · R1
 
 ## Queue
+
+### T63 · A scenario can wait, hold a key and play until something happens · done · L · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.gd, framework/tools/autoplay_catalog.gd, framework/tools/log_review.gd, project/tools/autoplay_scenarios.gd, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: a scripted scenario can wait for a stretch of game time, hold an input action for a stretch of game time, pass over a step whose action isn't offered at that moment, and repeat a step or a group of steps until a condition on the state holds, at most a number of times the scenario gives (test) · when that number is reached first, the run ends with a finding that names the step, the number of tries and the state (test) · a moment with no action offered is a `no-actions` finding only when it lasts longer than a threshold the project can set, and until then the run waits, in every kind of scenario (test) · a replay repeats the waits, holds and repeats at the same steps (test) · a scenario written before this plays as it did (test) · a mistake in one of the new fields is named when the scenarios are listed (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T413
 
 ### B44 · An approval typed in OpenClaw's own chat page is never recorded · done · S · agent · high
 - Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
