@@ -4,9 +4,16 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T66 · B45 · R1
+**Next IDs:** T67 · B45 · R1
 
 ## Queue
+
+### T66 · A short guide to writing a scenario · done · S · agent
+- Depends on: T63
+- Touches: framework/.godot-director/procedures/autoplay.md, framework/.godot-director/procedures/build.md, framework/.godot-director/rules.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: `procedures/autoplay.md` has one section on writing a scenario: which kind to pick, a small example of each kind of step, how to play until something happens, and how a project adds an action of its own (check) · it says to run a short scenario and read its log instead of working out numbers by hand (check) · `build.md` names the section where a builder adds a scenario (check) · its examples come from no real project (check) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T416
 
 ### T65 · Autoplay shows Godot's own error when a project file doesn't compile · done · XS · agent
 - Depends on: -

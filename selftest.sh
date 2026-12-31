@@ -8054,6 +8054,16 @@ done
 [ "$(printf '%s\n' "$out" | grep -c 'FAIL: ')" = "17" ] && ok "and nothing else is" || bad "nothing else is named" "$out"
 cp "$work/saved-scenarios" tools/autoplay_scenarios.gd; cp "$work/saved-adapter" tools/autoplay_adapter.gd
 rm -f tools/workshop.gd tools/workshop.gd.uid
+# The guide's example is a scenario the format accepts, with every kind of step.
+echo "the guide to writing a scenario"
+{ printf 'extends "res://tools/autoplay_catalog.gd"\n\n\nfunc scenarios() -> Array[Dictionary]:\n\treturn [\n\t\t{"id": "smoke", "kind": "smoke"},\n'
+  awk '/^## /{ on = ($0 == "## Write a scenario") } on && /^ *```gdscript/ { code = 1; next } on && /^ *```$/ { code = 0 } code' "$src/framework/.godot-director/procedures/autoplay.md"
+  printf '\t]\n'; } > tools/autoplay_scenarios.gd
+out="$(bash tools/autoplay.sh --list 2>&1)"; expect_status "the guide's example is a valid scenario" 0 $? "$out"
+expect_output "and is listed" "^first_harvest · scripted" "$out"
+missing=""; for field in do wait steps repeat until at_most expect hold optional; do grep -q "\"$field\": " tools/autoplay_scenarios.gd || missing="$missing $field"; done
+[ -z "$missing" ] && ok "it shows every kind of step" || bad "it shows every kind of step (missing:$missing)"
+cp "$work/saved-scenarios" tools/autoplay_scenarios.gd
 # A project file that doesn't compile: Godot's own error, with its file and line, under the FAIL line.
 echo "Godot's own errors in autoplay"
 for file in scenarios adapter invariants; do
