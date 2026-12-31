@@ -30,6 +30,12 @@ expect_output() { # <what> <extended regex> <output>
 expect_no_output() { # <what> <extended regex> <output>
   if printf '%s' "$3" | grep -qE -- "$2"; then bad "$1 (unexpected /$2/)" "$3"; else ok "$1"; fi
 }
+expect_line() { # <what> <extended regex> <output>
+  if printf '%s\n' "$3" | grep -qE -- "$2"; then ok "$1"; else bad "$1 (no line matches /$2/)" "$3"; fi
+}
+expect_no_line() { # <what> <extended regex> <output>
+  if printf '%s\n' "$3" | grep -qE -- "$2"; then bad "$1 (a line matches /$2/)" "$3"; else ok "$1"; fi
+}
 git_q() { git -c user.name=selftest -c user.email=selftest@localhost "$@"; }
 hash_of() { git hash-object --stdin < "$1"; }
 finish() {
@@ -334,6 +340,9 @@ chmod +x "$_fake_gl/gitleaks"
 
 runs=playtesting/autoplay
 latest_run() { ls -d "$runs/$1"-* 2>/dev/null | grep -v -- '-replay' | LC_ALL=C /usr/bin/sort | tail -n 1; }
+steps_of() { # steps_of <run folder>: the steps it took, as "1 buy, 2 wait, "
+  sed -n 's/.*"event":"autoplay.step".*"step":\([0-9]*\),"action":"\([^"]*\)".*/\1 \2, /p' "$1"/run-*.jsonl | tr -d '\r\n'
+}
 after_line() { # after_line <file> <exact line> <lines to add after it>; awk reads \t and \n in both
   awk -v line="$2" -v text="$3" '{ print } $0 == line { print text }' "$1"
 }
@@ -869,10 +878,10 @@ done
 wired=""
 for _t in 'install.sh" --detect .' '--tools <claude|openclaw|claude,openclaw|none>' 'let them confirm which assistants' \
     'node .openclaw/setup.mjs --agent <id> --apply' 'openclaw gateway restart' 'node .openclaw/doctor.mjs --models' \
-    'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
+    '--summary-seconds 900' 'node .openclaw/doctor.mjs --build-anyway <model>' "Onboarding isn't done before the doctor passes" 'when the doctor ends with "All good"'; do
   grep -qF -- "$_t" "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md($_t)"
 done
-grep -qF "options([\"agent\", \"openclaw\", \"also\", \"model\"], [\"apply\", \"workspaces\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
+grep -qF "options([\"agent\", \"openclaw\", \"also\", \"model\", \"summary-seconds\"], [\"apply\", \"workspaces\"])" "$src/framework/.openclaw/setup.mjs" || wired="$wired setup.mjs(options)"
 grep -qF '"build-anyway", "openclaw"], ["models",' "$src/framework/.openclaw/doctor.mjs" && grep -qF 'All good' "$src/framework/.openclaw/doctor.mjs" || wired="$wired doctor.mjs(options)"
 for _t in 'Built and tested on Claude Code, and on OpenClaw on Windows' '.openclaw/plugin/' '.agents/skills/' '### With OpenClaw' 'Approve S7'; do
   grep -qF -- "$_t" "$src/README.md" || wired="$wired README.md($_t)"
@@ -7756,6 +7765,337 @@ expect_output "and says where" "check $sig: PRESENT in playtesting/autoplay/smok
 expect_output "delta: new again, against the clean run" "^  - $sig " "$(review_section "$back/review.md" Delta)"
 out="$(bash tools/log_review.sh "$back"/run-*.jsonl 2>&1)"; expect_status "reviews a run's .jsonl by its path" 0 $? "$out"
 cp "$work/saved-shop" scripts/ui/shop_screen.gd
+# Scenarios for a game in real time: a wait, a held key, a step passed over, and playing until something
+# happens. The planted adapter plays a workshop on top of the shop: chopping takes 2 seconds in which
+# nothing is offered, the pump works while its key is down, rest is never offered.
+echo "autoplay in real time"
+cat "$runs"/*/repro.json > "$work/turn-based-repros" 2>/dev/null
+grep -q '"step":1,"id":"buy"' "$work/turn-based-repros" && ! grep -q '"gap"\|"hold"\|"frames"' "$work/turn-based-repros" \
+  && ok "a turn-based run's repro has the fields it always had" || bad "a turn-based run's repro has the fields it always had" "$(head -n 20 "$work/turn-based-repros")"
+cp "$work/saved-adapter" tools/autoplay_adapter.gd
+out="$(bash tools/autoplay.sh trade_week --no-images 2>&1)"
+[ "$(steps_of "$(latest_run trade_week-1)")" = "1 buy, 2 buy, 3 sell, 4 next_day, 5 next_day, 6 next_day, 7 next_day_fast, 8 next_day, " ] \
+  && ok "a scenario with only do, repeat and expect plays the same steps" || bad "a scenario with only do, repeat and expect plays the same steps" "$out"
+cp tools/autoplay_scenarios.gd "$work/saved-scenarios"
+cat > tools/workshop.gd <<'GDEOF'
+extends Node
+
+var clock: int = 0
+var marked: int = 0
+var wood: int = 0
+var busy: int = 0
+var held: int = 0
+var rests: int = 0
+var frame_ms: int = 0
+var jam_at: int = 0
+var opening: bool = false
+var loft: bool = false
+var ends: bool = false
+var doors: bool = false
+var finishing: bool = false
+var finished: bool = false
+
+
+func _process(_delta: float) -> void:
+	clock += 1
+	if frame_ms > 0:
+		OS.delay_msec(frame_ms)
+	if busy > 0:
+		busy -= 1
+		if busy == 0 and (opening or finishing):
+			loft = opening
+			finished = finishing
+			opening = false
+			finishing = false
+		elif busy == 0:
+			wood += 1
+			PlayLog.log_event("fixture", "wood", "wood %d" % wood, {"clock": clock})
+			PlayLog.set_turn(wood + 1)
+	if Input.is_action_pressed("ui_page_down"):
+		held += 1
+		if held == jam_at:
+			OS.delay_msec(6500)
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_released("ui_page_down"):
+		PlayLog.log_event("fixture", "pump.released", "released", {"clock": clock, "held": held})
+GDEOF
+cat > tools/autoplay_adapter.gd <<'GDEOF'
+extends "res://tools/autoplay_adapter_base.gd"
+
+const Workshop := preload("res://tools/workshop.gd")
+var shop: Workshop = null
+
+
+func start_run(run_seed: int) -> void:
+	RunState.start_run(run_seed)
+	shop = Workshop.new()
+	tree.root.add_child(shop)
+	await wait_frames(1)
+
+
+func list_actions() -> Array[Dictionary]:
+	var actions: Array[Dictionary] = []
+	if shop.busy > 0:
+		return actions
+	if shop.finished:
+		actions.append({"id": "new_game", "kind": "api"})
+		return actions
+	if shop.ends:
+		actions.append({"id": "finish", "kind": "api"})
+		return actions
+	if shop.loft:
+		actions.append({"id": "close_loft", "kind": "api", "back": true})
+		return actions
+	if shop.doors:
+		actions.append({"id": "open_loft", "kind": "api", "opens": "loft", "weight": 0.0})
+	actions.append({"id": "chop", "kind": "api", "progress": true})
+	actions.append({"id": "nap", "kind": "api", "weight": 0.0})
+	actions.append({"id": "mark", "kind": "api"})
+	actions.append({"id": "pump", "kind": "ui", "input": "ui_page_down"})
+	return actions
+
+
+func perform(action: Dictionary) -> bool:
+	match str(action["id"]):
+		"chop":
+			shop.busy = 120
+		"nap":
+			shop.busy = 720
+		"mark":
+			shop.marked = shop.clock
+		"open_loft":
+			shop.busy = 60
+			shop.opening = true
+		"close_loft":
+			shop.loft = false
+		"finish":
+			shop.busy = 60
+			shop.finishing = true
+		"new_game":
+			shop.finished = false
+	return true
+
+
+func current_view() -> String:
+	return "loft" if shop.loft else "shop"
+
+
+func is_run_over() -> bool:
+	return shop.finished
+
+
+func state() -> Dictionary:
+	return {"wood": shop.wood, "held": shop.held, "rests": shop.rests, "since": shop.clock - shop.marked}
+
+
+func save_run(path: String) -> bool:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"wood": shop.wood, "busy": shop.busy, "held": shop.held}))
+	return true
+
+
+func load_save(path: String) -> bool:
+	await start_run(1)
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	shop.wood = int(data["wood"])
+	shop.busy = int(data["busy"])
+	shop.held = int(data["held"])
+	return true
+GDEOF
+cat > tools/autoplay_scenarios.gd <<'GDEOF'
+extends "res://tools/autoplay_catalog.gd"
+
+
+func scenarios() -> Array[Dictionary]:
+	return [
+		{"id": "smoke", "kind": "smoke", "turns": 2},
+		{"id": "wander", "kind": "strategy", "strategy": "random", "steps": 12, "weights": {"mark": 0, "pump": 0}},
+		{"id": "real_time", "kind": "scripted", "actions": _real_time({"held": 90})},
+		{"id": "real_time_fails", "kind": "scripted", "actions": _real_time({"held": 1}) + [{"do": "mark", "expect": {"wood": 99}}]},
+		{"id": "never", "kind": "scripted", "actions": [
+			{"do": "mark"},
+			{"steps": [{"steps": [{"do": "rest", "optional": true}]}], "until": {"rests": 1}, "at_most": 7}]},
+		{"id": "too_few", "kind": "scripted", "actions": [
+			{"do": "mark"}, {"wait": 0.5, "until": func(state: Dictionary) -> bool: return int(state["wood"]) > 0, "at_most": 4}]},
+		{"id": "chop_short", "kind": "scripted", "actions": [{"do": "chop", "until": {"wood": 3}, "at_most": 2}]},
+		{"id": "group_chop", "kind": "scripted", "actions": [{"steps": [{"do": "chop"}], "until": {"wood": 3}, "at_most": 3}]},
+		{"id": "chop_expect", "kind": "scripted", "actions": [{"do": "chop", "expect": {"wood": 1}}]},
+		{"id": "long_nap", "kind": "scripted", "actions": [{"do": "nap"}, {"do": "chop"}]},
+		{"id": "not_offered", "kind": "scripted", "actions": [{"do": "mark"}, {"steps": [{"do": "rest"}]}]},
+		{"id": "hold_api", "kind": "scripted", "actions": [{"do": "chop", "hold": 1}]},
+		{"id": "dead_end", "kind": "scripted", "actions": [{"do": "nap"}]},
+		{"id": "ending", "kind": "strategy", "strategy": "random", "steps": 6},
+		{"id": "drawn", "kind": "scripted", "actions": [{"do": "mark"}, {"wait": 0.1, "expect": {"since": 9}}]},
+	]
+
+
+## 2 seconds and the 3 frames mark settled in; the last chop of the until ends in time to be counted.
+func _real_time(held: Dictionary) -> Array:
+	return [
+		{"do": "mark"},
+		{"wait": 2, "expect": {"since": 123}},
+		{"do": "pump", "hold": 1.5, "expect": held},
+		{"do": "rest", "optional": true, "expect": {"rests": 1}},
+		{"do": "chop", "repeat": 2},
+		{"do": "chop", "until": {"wood": 4}, "at_most": 2, "expect": {"wood": 4}},
+		{"steps": [{"do": "chop", "optional": true}, {"wait": 0.75}],
+			"until": func(state: Dictionary) -> bool: return int(state["wood"]) >= 6, "at_most": 10},
+		{"do": "chop", "until": {"wood": 6}, "at_most": 1},
+	]
+GDEOF
+real_steps="1 mark, 2 wait, 3 pump, 4 chop, 5 chop, 6 chop, 7 chop, 8 chop, 9 wait, 10 wait, 11 wait, 12 chop, 13 wait, 14 wait, 15 wait, "
+out="$(bash tools/autoplay.sh real_time smoke wander --no-images 2>&1)"; expect_status "a scenario waits, holds a key, passes over a step and plays until something happens" 0 $? "$out"
+expect_no_output "and time with nothing offered is no finding, in scripted, smoke and strategy" "no-actions" "$out"
+run="$(latest_run real_time-1)"
+[ "$(steps_of "$run")" = "$real_steps" ] && ok "each action and each wait is a step, and one passed over isn't" || bad "the steps of the real-time scenario" "$(steps_of "$run")"
+grep -q '"text":"step 3: pump (input ui_page_down, held 1.5 s)"' "$run"/run-*.jsonl && grep -q '"event":"pump.released".*"held":90}' "$run"/run-*.jsonl \
+  && ok "the key is down for the 90 frames of 1.5 seconds, then released" || bad "the held key" "$(grep -h 'pump' "$run"/run-*.jsonl)"
+expect_output "a strategy takes all its actions, waiting between them" "^autoplay: wander · .* · 12 steps · " "$out"
+# The replay: the same steps, waits, hold and game time. Then from the save before the first finding.
+out="$(bash tools/autoplay.sh real_time_fails --no-images 2>&1)"; expect_status "a run with a finding after waits, a hold and repeats" 1 $? "$out"
+run="$(latest_run real_time_fails-1)"
+grep -q '"frames":120' "$run/repro.json" && grep -q '"hold":90' "$run/repro.json" && ok "its repro has the wait and the hold in frames" || bad "the repro has the wait and the hold" "$(cat "$run/repro.json")"
+out="$(bash tools/autoplay.sh --replay "$run" --no-images 2>&1)"
+expect_output "--replay finds it at the same step" "FAIL: real_time_fails step 16: expect: after mark: wood is 6, expected 99" "$out"
+replayed="$(ls -d "$runs"/real_time_fails-1-*-replay* | LC_ALL=C /usr/bin/sort | tail -n 1)"
+normalized "$run" | grep -E '"event":"(autoplay.step|wood|pump.released)"' > "$work/real-first"; normalized "$replayed" | grep -E '"event":"(autoplay.step|wood|pump.released)"' > "$work/real-second"
+[ "$(grep -c '"event":"autoplay.step"' "$work/real-first")" = "16" ] && [ "$(grep -c '"clock"' "$work/real-first")" = "7" ] && cmp -s "$work/real-first" "$work/real-second" \
+  && ok "with the waits, the hold and the repeats at the same steps, on the same frames of the game" || bad "the replay's steps and frames" "$(diff "$work/real-first" "$work/real-second" | head -n 10)"
+out="$(bash tools/autoplay.sh group_chop chop_expect --no-images 2>&1)"; expect_status "a condition after an action that takes a while counts what it leads to, at the end of a group and in an expect too" 0 $? "$out"
+out="$(bash tools/autoplay.sh real_time --steps 9 --no-images 2>&1)"; expect_output "--steps stops inside a group" " · 9 steps · .* · 0 findings · " "$out"
+out="$(bash tools/log_review.sh "$(latest_run real_time-1)" 2>&1)"
+grep '^- Adapter actions taken: ' "$(latest_run real_time-1)/review.md" | grep -q 'chop x' && ! grep -q 'wait x' "$(latest_run real_time-1)/review.md" \
+  && ok "the review counts the actions taken, and a wait is none" || bad "the review counts the actions taken, and a wait is none" "$out"
+out="$(bash tools/autoplay.sh --replay "$run" --until 9 --no-images 2>&1)"; expect_output "--until stops inside a group" " · 9 steps · " "$out"
+out="$(bash tools/autoplay.sh --replay "$run" --from-save --no-images 2>&1)"
+replayed="$(ls -d "$runs"/real_time_fails-1-*-replay* | LC_ALL=C /usr/bin/sort | tail -n 1)"
+expect_no_output "--from-save finds every recorded action offered" "FAIL: .* replay: " "$out"
+[ "$(steps_of "$replayed")" = "${real_steps#1 mark, 2 wait, }16 mark, " ] && ok "and plays the waits between them, from the save's step on" || bad "--from-save plays the recorded steps" "$(steps_of "$replayed")"
+out="$(bash tools/autoplay.sh drawn 2>&1)"; status=$?
+if [ "$status" -eq 3 ]; then
+  echo "  skip  a wait with a display: $(printf '%s' "$out" | tail -n 1)"
+else
+  expect_status "a wait with screenshots lasts as many frames as without" 0 "$status" "$out"
+fi
+# What ends a run, each named: at_most reached (on a group that is always passed over, a wait and an
+# action), nothing offered for too long, an action that isn't offered while others are, and a hold of
+# an action without a key.
+out="$(bash tools/autoplay.sh never too_few chop_short long_nap not_offered hold_api dead_end --no-images 2>&1)"
+expect_output "at_most ends a group in which every step is passed over" 'FAIL: never step 1: scenario: action 2 \(a group of steps\): tried 7 times \(its at_most\), and its until still doesn.t hold: rests is 0, expected 1; the state is \{.*"wood":0' "$out"
+expect_output "at_most ends a wait, and names the tries and the state" 'FAIL: too_few step 5: scenario: action 2 \(wait 0\.5 s\): tried 4 times \(its at_most\), .* it returned false; the state is \{.*"wood":0' "$out"
+expect_output "an action's last try counts what it leads to" 'FAIL: chop_short step 2: scenario: action 1 \(chop\): tried 2 times .* wood is 2, expected 3; ' "$out"
+expect_output "nothing offered for more than 10 seconds is a finding" "FAIL: long_nap step 1: no-actions: list_actions\(\) offers nothing, but the run isn't over \(view shop\), for 10\.0 seconds" "$out"
+expect_output "also after the last step" "FAIL: dead_end step 1: no-actions: " "$out"
+expect_output "an action that isn't offered while others are" "FAIL: not_offered step 1: scenario: action 2\.1 \(rest\) isn't offered now \(offered: chop, nap, mark, pump\)" "$out"
+expect_output "a hold of an action without a key" "FAIL: hold_api step 0: scenario: chop can't be held: hold needs an action with .input." "$out"
+run="$(latest_run never-1)"
+out="$(bash tools/autoplay.sh --replay "$run" --no-images 2>&1)"; expect_output "a replay reaches at_most again after the recorded steps" "FAIL: never step 1: scenario: action 2 .*tried 7 times" "$out"
+# The project's own threshold; and a wait and a hold that take longer than step_seconds and
+# stuck_seconds in real time, on a slow computer, are neither slow nor stuck.
+cp tools/autoplay_scenarios.gd "$work/real-scenarios"
+after_line "$work/real-scenarios" 'extends "res://tools/autoplay_catalog.gd"' '\n\nfunc _init() -> void:\n\tno_action_seconds = 15.0\n\tstep_seconds = 3.0\n\tstuck_seconds = 1.0' > "$work/real-scenarios-init"
+replace_line "$work/real-scenarios-init" '		{"id": "smoke", "kind": "smoke", "turns": 2},' '\t\t{"id": "smoke", "kind": "smoke", "turns": 2},\n\t\t{"id": "slow_computer", "kind": "scripted", "actions": [{"wait": 2}, {"do": "pump", "hold": 2}]},' > tools/autoplay_scenarios.gd
+out="$(bash tools/autoplay.sh long_nap --no-images 2>&1)"; expect_status "no_action_seconds in the project's _init() sets how long that may last" 0 $? "$out"
+cp tools/workshop.gd "$work/saved-workshop"
+sed 's/^var frame_ms: int = 0/var frame_ms: int = 40/' "$work/saved-workshop" > tools/workshop.gd
+out="$(bash tools/autoplay.sh slow_computer --no-images 2>&1)"; expect_status "a long wait and a long hold are neither slow nor stuck" 0 $? "$out"
+sed 's/^var jam_at: int = 0/var jam_at: int = 30/' "$work/saved-workshop" > tools/workshop.gd
+out="$(bash tools/autoplay.sh slow_computer --no-images 2>&1)"; expect_output "a game that hangs during a hold is still stuck" "FAIL: slow_computer step 2: stuck: " "$out"
+grep -q '"event":"pump.released".*"held":30}' "$(latest_run slow_computer-1)"/run-*.jsonl && ok "and the key is released as the run stops" \
+  || bad "the key is released as the run stops" "$(tail -n 5 "$(latest_run slow_computer-1)"/run-*.jsonl)"
+# A view that opens only after a moment in which nothing is offered, and a run that ends in one.
+sed 's/^var doors: bool = false/var doors: bool = true/' "$work/saved-workshop" > tools/workshop.gd
+cp tools/ui_screens.gd "$work/saved-screens"
+after_line "$work/saved-screens" '	return [' '\t\t{"id": "loft", "title": "The loft", "scene": "res://scenes/shop_screen.tscn", "states": {"default": _shop}},' > tools/ui_screens.gd
+out="$(bash tools/autoplay.sh smoke --no-images 2>&1)"; expect_status "smoke waits for a view that takes a second to open" 0 $? "$out"
+steps_of "$(latest_run smoke-1)" | grep -q '^1 open_loft, 2 close_loft, ' && ok "and then goes back from it" || bad "and then goes back from it" "$(steps_of "$(latest_run smoke-1)")"
+cp "$work/saved-screens" tools/ui_screens.gd
+sed 's/^var ends: bool = false/var ends: bool = true/' "$work/saved-workshop" > tools/workshop.gd
+out="$(bash tools/autoplay.sh ending --no-images 2>&1)"; expect_status "a run that ends while nothing is offered has no finding" 0 $? "$out"
+[ "$(steps_of "$(latest_run ending-1)")" = "1 finish, " ] && ok "and a strategy doesn't play on into a new one" || bad "a strategy doesn't play on into a new run" "$(steps_of "$(latest_run ending-1)")"
+# Mistakes in the new fields are named when the scenarios are listed, inside groups too.
+cat > tools/autoplay_scenarios.gd <<'GDEOF'
+extends "res://tools/autoplay_catalog.gd"
+
+
+func scenarios() -> Array[Dictionary]:
+	return [
+		{"id": "smoke", "kind": "smoke"},
+		{"id": "noted", "kind": "scripted", "actions": [{"do": "a", "note": "an old scenario may carry this"}]},
+		{"id": "misspelt", "kind": "scripted", "actions": [{"do": "a", "holds": 1.5}, {"do": "a", "untill": {"x": 1}}, {"do": "a", "optinal": true}]},
+		{"id": "wrong", "kind": "scripted", "actions": [
+			{"wait": 0}, {"do": "a", "hold": "long"}, {"do": "a", "optional": 1}, {"do": "a", "until": {"x": 1}},
+			{"wait": 1, "at_most": 3}, {"do": "a", "until": {}, "at_most": 0}, {"steps": []}, {"do": "a", "wait": 1},
+			{"wait": 1, "hold": 1}, {"do": "a", "until": {"x": 1}, "at_most": 2, "repeat": 2}, {"repeat": 2},
+			{"steps": [{"do": "a"}, {"steps": [{"wait": -1}, {"do": "a", "optional": true, "atmost": 2}]}]},
+		]},
+	]
+GDEOF
+out="$(bash tools/autoplay.sh --list 2>&1)"; expect_status "mistakes in the new fields fail the list" 1 $? "$out"
+missing=""
+while IFS= read -r line; do
+  printf '%s\n' "$out" | grep -qF "scenario 4 (wrong): $line" || missing="$missing$nl$line"
+done <<'EOF'
+action 1: wait must be a number of seconds above 0
+action 2: hold must be a number of seconds above 0
+action 3: optional must be true or false
+action 4: until needs at_most
+action 5: at_most goes with until
+action 6: until must be a Dictionary with at least one key, or a Callable
+action 6: at_most must be a whole number, 1 or more
+action 7: steps must be an Array of at least one step
+action 8: do, wait and steps can't go together
+action 9: hold goes with "do"
+action 10: until goes with at_most, not with repeat
+action 11 needs "do": an action id
+action 12.2.1: wait must be a number of seconds above 0
+action 12.2.2: unknown key 'atmost'
+EOF
+[ -z "$missing" ] && ok "and each is named with its place, inside groups too" || bad "each mistake is named:$missing" "$out"
+for word in holds:hold untill:until optinal:optional; do
+  expect_output "a misspelt ${word#*:} is named, not ignored" "scenario 3 \(misspelt\): action [123]: unknown key '${word%:*}': did you mean ${word#*:}\?" "$out"
+done
+[ "$(printf '%s\n' "$out" | grep -c 'FAIL: ')" = "17" ] && ok "and nothing else is" || bad "nothing else is named" "$out"
+cp "$work/saved-scenarios" tools/autoplay_scenarios.gd; cp "$work/saved-adapter" tools/autoplay_adapter.gd
+rm -f tools/workshop.gd tools/workshop.gd.uid
+# The guide's example is a scenario the format accepts, with every kind of step.
+echo "the guide to writing a scenario"
+{ printf 'extends "res://tools/autoplay_catalog.gd"\n\n\nfunc scenarios() -> Array[Dictionary]:\n\treturn [\n\t\t{"id": "smoke", "kind": "smoke"},\n'
+  awk '/^## /{ on = ($0 == "## Write a scenario") } on && /^ *```gdscript/ { code = 1; next } on && /^ *```$/ { code = 0 } code' "$src/framework/.godot-director/procedures/autoplay.md"
+  printf '\t]\n'; } > tools/autoplay_scenarios.gd
+out="$(bash tools/autoplay.sh --list 2>&1)"; expect_status "the guide's example is a valid scenario" 0 $? "$out"
+expect_output "and is listed" "^first_harvest · scripted" "$out"
+missing=""; for field in do wait steps repeat until at_most expect hold optional; do grep -q "\"$field\": " tools/autoplay_scenarios.gd || missing="$missing $field"; done
+[ -z "$missing" ] && ok "it shows every kind of step" || bad "it shows every kind of step (missing:$missing)"
+cp "$work/saved-scenarios" tools/autoplay_scenarios.gd
+# A project file that doesn't compile: Godot's own error, with its file and line, under the FAIL line.
+echo "Godot's own errors in autoplay"
+for file in scenarios adapter invariants; do
+  cp "tools/autoplay_$file.gd" "$work/saved-broken"
+  printf '\n\nfunc broken() -> void:\n\tvar x: int = nothing_here\n\tprint(x)\n' >> "tools/autoplay_$file.gd"
+  line="$(grep -n 'nothing_here' "tools/autoplay_$file.gd" | cut -d: -f1)"
+  out="$(bash tools/autoplay.sh trade_week --no-images 2>&1)"; expect_status "autoplay fails when the $file file doesn't compile" 1 $? "$out"
+  expect_output "and shows Godot's error with its line" "^  tools/autoplay_$file\.gd:$line: .*nothing_here" "$out"
+  cp "$work/saved-broken" "tools/autoplay_$file.gd"
+done
+printf '\n}\n' >> tools/autoplay_scenarios.gd
+out="$(bash tools/autoplay.sh --list 2>&1)"; expect_output "--list shows it too" '^  tools/autoplay_scenarios\.gd:[0-9]+: Closing "\}"' "$out"
+cp "$work/saved-scenarios" tools/autoplay_scenarios.gd
+# Both start Godot with its silent audio driver: a stand-in notes the arguments and runs the real one.
+echo "autoplay and the screen capture without sound"
+cat > "$work/godot-args" <<ARGS
+#!/usr/bin/env bash
+printf '%s\\n' "\$*" >> "$work/godot-args.txt"
+exec "$godot" "\$@"
+ARGS
+chmod +x "$work/godot-args"
+out="$(GODOT_BIN="$work/godot-args" bash tools/autoplay.sh trade_week --no-images 2>&1)"; expect_status "autoplay runs through the stand-in" 0 $? "$out"
+out="$(GODOT_BIN="$work/godot-args" bash tools/ui_capture.sh shop --no-images 2>&1)"; expect_status "and so does the screen capture" 0 $? "$out"
+for script in autoplay ui_capture; do
+  grep -- "--script tools/$script.gd" "$work/godot-args.txt" | grep -q -- '--audio-driver Dummy' && ok "$script.sh plays without sound" || bad "$script.sh plays without sound" "$(cat "$work/godot-args.txt")"
+done
 }
 
 l_autoplay2_a() {
@@ -7906,7 +8246,7 @@ expect_output "orphan nodes growing every turn" "FAIL: greedy_trader step [0-9]+
 cp "$work/saved-adapter" tools/autoplay_adapter.gd; cp "$work/saved-invariants" tools/autoplay_invariants.gd; cp "$work/saved-shop" scripts/ui/shop_screen.gd
 replace_line "$work/saved-adapter" '\tif RunState.is_over():' '\tif RunState.is_over() or RunState.day >= 2:' > tools/autoplay_adapter.gd
 out="$(bash tools/autoplay.sh smoke --no-images 2>&1)"
-expect_output "no actions before the run is over" "FAIL: smoke step 3: no-actions: list_actions\(\) offers nothing, but the run isn't over \(view shop\)" "$out"
+expect_output "no actions before the run is over" "FAIL: smoke step 3: no-actions: list_actions\(\) offers nothing, but the run isn't over \(view shop\), for 10\.0 seconds of game time" "$out"
 cp "$work/saved-adapter" tools/autoplay_adapter.gd
 cp tools/autoplay_scenarios.gd "$work/saved-scenarios"
 sed 's/{"do": "buy", "expect": {"grain": 2}}/{"do": "buy", "expect": {"grain": 3}}/' "$work/saved-scenarios" > tools/autoplay_scenarios.gd

@@ -2,6 +2,21 @@
 
 Each entry lists what changed. **Upgrade steps** at the end of an entry cover both framework fixes and game-owned file updates (AGENTS.md, TASKS.md, the GDD), so every project reaches the same capability level after upgrading. Onboarding carries them out; the fast upgrade mode runs only these steps, and the full mode also re-checks everything as if newly installed.
 
+## 4.15.0 (2026-12-31)
+
+- **An autoplay scenario can play a game in real time.** A scripted scenario can now let game time pass, hold a key down, pass over an action that isn't available at that moment, and repeat a step or a group of steps until something happens. Before, it was a fixed list of actions, which only suits a game in turns. `tools/autoplay_catalog.gd` describes the format, and scenarios you already have play as before.
+  - **A misspelt field is named** when the scenarios are listed or played, and so is any other mistake in the new ones.
+  - **You say how many times it may try.** When that many tries aren't enough, the run ends with a finding that names the step, the number of tries and the state of the game.
+  - **A replay repeats it all** at the same steps: the waits, the held keys and the repeats, with screenshots or without.
+  - **Upgrade steps:** none.
+- **Autoplay waits when the player has nothing to do for a moment.** When no action is offered, every kind of scenario now waits, and reports `no-actions` only after 10 seconds of game time. Before, it ended the run at once, also when everybody in the game was only busy for a few seconds.
+  - **Upgrade steps:** none. If your game has longer moments without an action, set `no_action_seconds` in the `_init()` of `tools/autoplay_scenarios.gd`.
+- **Autoplay and the screen capture play no sound.** They run Godot with its silent audio driver, so a computer without a working sound device no longer makes a run fail. A run with a window also no longer waits for the display, so long waits pass quickly.
+- **Autoplay shows Godot's own error when a file doesn't compile.** When a mistake in your scenarios, adapter or invariants stops a run, the output now names the file, the line and what Godot says about it. Before, it only said that the file is missing or doesn't compile.
+- **A short guide to writing a scenario,** in `procedures/autoplay.md`: which kind to pick, an example of each kind of step, how to play until something happens instead of working out when it will, and how a project adds an action of its own. The builder's procedure points to it.
+- **OpenClaw with a local model: you're told when a long conversation may go silent.** OpenClaw summarises a conversation that gets long, and gives up when the model writes nothing for 180 seconds. A slow model on your own machine can need longer than that, and the agent then stops with no message in the chat. The setup and the doctor (`node .openclaw/doctor.mjs`) now say so when a model runs on your own computer or network and the limit is still that low.
+  - **Raising the limit is your choice,** because OpenClaw has one such setting for all your agents. `node .openclaw/setup.mjs --summary-seconds 900` shows the change, and `--apply` with it makes the change.
+
 ## 4.14.2 (2026-12-29)
 
 - **An approval typed in OpenClaw's chat page counts.** You approve a record summary by typing the word there, such as "ok S7". The plugin now recognises you by the device OpenClaw has checked, and OpenClaw must still say that you're its owner. Before, it asked for a sender's name, which OpenClaw doesn't give for its own chat page, so the approval was ignored.

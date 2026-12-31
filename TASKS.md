@@ -4,9 +4,50 @@ This is Godot Director's own work queue, for developing the framework itself. It
 
 Item format: `framework/.godot-director/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B45 · R1
+**Next IDs:** T68 · B46 · R1
 
 ## Queue
+
+### B45 · Twelve checks of the self-test never run · done · XS · agent · med
+- Touches: selftest.sh, TASKS.md
+- Repro: run `bash selftest.sh` and read its output → expected: every check runs and is counted / actual: twelve checks of the approvals print "expect_line: command not found" or the same for expect_no_line, and aren't counted, and the run still ends with 0 failed
+- GDD: (none)
+- Source: Director-Driven-Development B127
+
+### T67 · The setup check warns when a slow local model has too little time to summarise a long conversation · done · S · agent
+- Depends on: -
+- Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/doctor.mjs, framework/.openclaw/setup.mjs, tests/openclaw-scripts.mjs, ONBOARDING.md, CHANGELOG.md, TASKS.md
+- Done when: when a model the project's agents use is served on the user's own computer or network and OpenClaw's time limit for summarising is at its default or lower, the doctor warns that a long conversation can stop without a message, and names the setting and a higher value (test) · onboarding offers to raise it, shows the change first and makes it only on the user's yes (test) · a model in the cloud, or a limit already raised, gives no warning (test) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T417
+
+### T66 · A short guide to writing a scenario · done · S · agent
+- Depends on: T63
+- Touches: framework/.godot-director/procedures/autoplay.md, framework/.godot-director/procedures/build.md, framework/.godot-director/rules.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: `procedures/autoplay.md` has one section on writing a scenario: which kind to pick, a small example of each kind of step, how to play until something happens, and how a project adds an action of its own (check) · it says to run a short scenario and read its log instead of working out numbers by hand (check) · `build.md` names the section where a builder adds a scenario (check) · its examples come from no real project (check) · the selftest passes (check)
+- GDD: (none)
+- Source: Director-Driven-Development T416
+
+### T65 · Autoplay shows Godot's own error when a project file doesn't compile · done · XS · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: when the scenarios, the adapter or the invariants file doesn't compile, the output shows Godot's error with its file and line under the `FAIL` line (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T415
+
+### T64 · Autoplay and the screen capture run without a sound device · done · XS · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.sh, framework/tools/ui_capture.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: both start Godot with its silent audio driver, so a computer without a working sound device gives no error and a run plays no sound out loud (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T414
+
+### T63 · A scenario can wait, hold a key and play until something happens · done · L · agent
+- Depends on: -
+- Touches: framework/tools/autoplay.gd, framework/tools/autoplay_catalog.gd, framework/tools/log_review.gd, project/tools/autoplay_scenarios.gd, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: a scripted scenario can wait for a stretch of game time, hold an input action for a stretch of game time, pass over a step whose action isn't offered at that moment, and repeat a step or a group of steps until a condition on the state holds, at most a number of times the scenario gives (test) · when that number is reached first, the run ends with a finding that names the step, the number of tries and the state (test) · a moment with no action offered is a `no-actions` finding only when it lasts longer than a threshold the project can set, and until then the run waits, in every kind of scenario (test) · a replay repeats the waits, holds and repeats at the same steps (test) · a scenario written before this plays as it did (test) · a mistake in one of the new fields is named when the scenarios are listed (test) · the selftest passes with Godot (check)
+- GDD: (none)
+- Source: Director-Driven-Development T413
 
 ### B44 · An approval typed in OpenClaw's own chat page is never recorded · done · S · agent · high
 - Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md

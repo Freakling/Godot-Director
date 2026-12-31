@@ -14,6 +14,27 @@ Requests (the words `run`, `all`, `review`, `player` and `replay` mean the same 
 - **Project-owned,** edited by you and the human: `tools/autoplay_adapter.gd` (how the game starts a run, which actions are legal, how each is performed, the state), `tools/autoplay_scenarios.gd` (the scenarios, with the required `smoke`), `tools/autoplay_invariants.gd` (the game's own always-true checks), `tools/play_log.gd` (the PlayLog autoload's hooks), `playtesting/signatures.tsv` (the record of problems seen; commit it) and the `[autoplay]` section of `tools/check.cfg`.
 - **Written by a run** into `playtesting/autoplay/<scenario>-<seed>-<datetime>/` (gitignored): the play log's `.log` and `.jsonl`, `<step>-<reason>.png`, `.elements.json` and `.map.png` at the start, at every view change, snapshot, error, warning, invariant failure and progress block, and at the end, `repro.json` when something was found, and `review.md` and `findings.json` after the review.
 
+## Write a scenario
+Scenarios are in `tools/autoplay_scenarios.gd`. The header of `tools/autoplay_catalog.gd` describes every field; this is how to choose and build one.
+
+1. **Pick the kind.** To prove that something works, such as an `(autoplay)` outcome, write a `scripted` one: it's the only kind that can check the state along the way. To look for trouble in long play, write a `strategy` one. `smoke` is already there: change it, don't add another.
+2. **Look at what the scenario can use:** the action ids from the adapter's `list_actions()` and the keys from its `state()`. When what you want to prove isn't in `state()`, add it there first.
+3. **Write the steps.** Each kind of step, in a made-up game about a farm:
+   ```gdscript
+   {"id": "first_harvest", "title": "Water the field until the corn is ripe, then sell it", "kind": "scripted", "actions": [
+   	{"do": "open_gate", "expect": {"gate": "open"}},                # do an action, then check the state
+   	{"do": "walk_right", "hold": 1.5},                              # hold its key for 1.5 seconds of game time
+   	{"do": "sow", "repeat": 3},                                     # the same action three times
+   	{"wait": 2.0},                                                  # let the game run with no input
+   	{"steps": [{"do": "water", "optional": true}, {"wait": 0.5}],   # water whenever it's possible, half a second apart,
+   		"until": {"corn": "ripe"}, "at_most": 80},                  # until the corn is ripe, in at most 80 tries
+   	{"do": "sell", "expect": func(state: Dictionary) -> bool: return int(state["gold"]) > 0},
+   ]},
+   ```
+4. **Play until it happens; don't work out when.** When you want something that takes a while, repeat a group of steps with `until` and a generous `at_most`. Don't calculate how many presses it takes: that number is wrong after the next change of balance. An action that is unavailable now and then gets `"optional": true`, and the group gets a `wait`, so that game time passes when there is nothing to do.
+5. **Run it early and read the log.** Start with one or two steps, run `bash tools/autoplay.sh <id> --no-images`, and read the run's `.log`: it has every step and every event the game logs. A finding from `until` shows the state after the last try, which says how far the game got. Then add the next step. When a file has a mistake, the run prints Godot's error with its line.
+6. **Is there a player action the scenario can't do?** Add it to the adapter: an entry in `list_actions()` with a `ui` route, as for every action (`rules.md` › Every action is drivable). For something a player doesn't do, such as setting up a rare situation, add an `api` action with a `weight` of 0, so that `smoke` and random play never pick it, and carry it out in `perform()`. A scenario that proves a rule still gets there by playing, as a player would.
+
 ## Run
 1. Run `bash tools/autoplay.sh <scenario>` (or `--all`; `--list` names the scenarios). Name several scenarios in one call (`bash tools/autoplay.sh <a> <b> ...`) instead of one call each: they play at the same time, up to the CPU count, each with its own run folder and log, and the lines come out in the order given; the exit code is the worst of them. `--seed N` picks the run's seed: the same seed and scenario play the same run. It needs a display for screenshots and opens a small window; Godot is found as the check finds it.
 2. Read the exit code:
@@ -21,7 +42,7 @@ Requests (the words `run`, `all`, `review`, `player` and `replay` mean the same 
    - `0` otherwise: a clean run. Still review it, for the delta and the coverage.
    - `1`: findings. Each is a `FAIL` line with its step, kind, an element map and a repro folder. Carry on to the review.
    - `3`: it couldn't run (no Godot, Godot older than 4.5, no display). On a machine with no display `--no-images` plays headless: the logs and the element maps are still written, the screenshots aren't. Say so, and that what you read is from the maps.
-3. If a finding is the adapter's (`adapter`, `no-actions`, `drive`), the fix is in `tools/autoplay_adapter.gd` or in the view the action drives, not in the driver: `rules.md` › Every action is drivable.
+3. If a finding is the adapter's (`adapter`, `no-actions`, `drive`), the fix is in `tools/autoplay_adapter.gd` or in the view the action drives, not in the driver: `rules.md` › Every action is drivable. `no-actions` means that nothing was offered for longer than `no_action_seconds` (10 seconds of game time). When the game is meant to have a longer moment without an action, raise it in the `_init()` of `tools/autoplay_scenarios.gd`.
 4. A `no-focus` finding names the nodes it looked under (`the view hub has no focused control under ViewUI, HUD (so a keyboard or controller player can't act)`). If the focused control is real but lives elsewhere (a HUD layer, a `ui_root` the shell hands each view, a SubViewport page with a stand-in holding the window's focus), the fix is the adapter's `focus_roots()`: return those nodes too, and the invariant accepts a focus owner under any of them and counts a SubViewport root's own focus owner. A view with no default focus is a bug in the view. A screen that is mouse-only by design returns `[]`, and the invariant then doesn't apply there. A weight of 0 in a scenario's `weights` means never pick that action: when every candidate is at 0 the step picks nothing, and smoke carries on to the progress action.
 5. **Controls drawn in a SubViewport** (a letter, a terminal or a book on a 3D sheet, a 2D `SubViewportContainer`) are left out of the element map and the layout lint, because the texture they are drawn into isn't where their rects say. A `ui` action can't name one then, and the run says `the control %X ... isn't on screen`. The game adds the SubViewport to the map with a provider in its meta, where the page is built (so the check's lint and autoplay both find it): a `Callable` that takes a `Rect2` in the SubViewport's own canvas and returns the `Rect2` where it shows on screen, in the root's canvas, or an empty `Rect2()` while the page isn't on screen.
    ```gdscript

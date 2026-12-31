@@ -26,21 +26,24 @@ extends SceneTree
 ##   plays the scenario again into a new folder ending in -replay, with the run's seeds and each
 ##   step's recorded action, so expects and smoke's own checks are made again. With --from-save it
 ##   loads the save before the first finding that has one (the adapter's load_save()) and replays
-##   the recorded actions from that step, with the same step numbers.
+##   the recorded actions from that step, with the same step numbers. A wait is an action of kind
+##   "wait" with its `frames`, a held key has its `hold` in frames, and `gap` is the game time in
+##   frames that passed between the step before and this one, when any did.
 ##
 ## The framework's invariants, checked after every step: no engine or script error (from the play
 ## log's Logger); progress isn't blocked across softlock_actions actions while nothing offered
-## unblocks it (softlock); list_actions() isn't empty before the run is over (no-actions); the view
+## unblocks it (softlock); list_actions() isn't empty for no_action_seconds of game time before the run
+## is over (no-actions; until then the run waits for an action); the view
 ## the shell holds isn't freed (freed-view); a control under the adapter's focus_roots() (the view
 ## node by default) has the focus when any of them holds a focusable one (no-focus; no roots, no
 ## check); the orphan-node count doesn't grow every turn for orphan_turns turns (orphans, debug
-## builds); no step takes longer than step_seconds (slow). Then each line
+## builds); no action takes longer than step_seconds, without a hold (slow). Then each line
 ## tools/autoplay_invariants.gd's check(state, adapter) returns (invariant). Warnings are reported as
 ## notes and don't fail the run. Thresholds: tools/autoplay_catalog.gd.
 ##
 ## Determinism: the seed seeds the global generator, the driver's own choices, and the run, through
 ## the adapter's start_run(seed). tools/autoplay.sh runs Godot with --fixed-fps 60, so every frame
-## advances time by the same amount, and each step settles until its finite Tweens have ended. The
+## advances time by the same amount, and each action settles until its finite Tweens have ended. The
 ## same seed and scenario give the same actions and the same log, apart from time stamps, run ids
 ## and timing lines (frame.hitch, window focus).
 ##
@@ -74,6 +77,10 @@ const FAIL_TAG: String = "GDIR-AUTOPLAY-FAIL: "
 const SKIP_TAG: String = "GDIR-AUTOPLAY-SKIP: "
 const LIST_TAG: String = "GDIR-AUTOPLAY-LIST: "
 const SMOKE_STEPS: int = 200
+## The frames in a second of game time: tools/autoplay.sh runs Godot with --fixed-fps 60.
+const FPS: int = 60
+## The most steps a scripted scenario's budget counts to, so nested repeats can't overflow it.
+const MOST_STEPS: float = 1.0e9
 const MAX_DEPTH: int = 4
 ## Finding kinds that are reported but don't fail the run.
 const NOTE_KINDS: PackedStringArray = ["warning"]
@@ -124,6 +131,12 @@ var _blocked: bool = false
 var _block_steps: int = 0
 var _block_tried: Dictionary = {}
 var _last_action: String = ""
+var _frame: int = 0                     # frames of game time the driver has let pass
+var _idle_since: int = -1               # the _frame since which nothing is offered, -1 when something is
+var _step_end: int = 0                  # the _frame at which the last step ended
+var _held: InputEvent = null            # the release of the key or button that is down now
+var _held_ms: int = 0                   # how long this step held it, in real time
+var _bases: Dictionary = {}             # screenshot base names written -> how often
 var _saved_before: bool = false
 var _halt: bool = false
 var _failing: int = 0
@@ -227,6 +240,7 @@ func _run() -> void:
 	if not bool(started["done"]):
 		_finding("stuck", "%s didn't finish within %d seconds" % [how, int(_catalog.stuck_seconds)])
 	await _settle()
+	_step_end = _frame
 	if not _log_in_run_dir():
 		_finding("adapter", "the play log isn't writing into the run folder after %s: it must start or load the run the way the game does, so PlayLog.begin_run() or continue_run() runs" % how)
 	_log.call("log_event", "autoplay", "autoplay.start", "%s seed %d" % [_entry["id"], _seed],
@@ -244,6 +258,8 @@ func _run() -> void:
 					await _play_scripted()
 				"strategy":
 					await _play_strategy()
+	if not _halt and not _done:
+		await _idle()   # a run that ends with nothing offered is a dead end, unless it's only a moment
 	if _done:
 		return
 	_log.call("flush_engine_log")
@@ -268,6 +284,7 @@ func _skip(reason: String) -> void:
 func _finish() -> void:
 	if _done:
 		return
+	_release(true)
 	if _log == null:
 		_stop(1)
 		return
@@ -444,9 +461,7 @@ func _choose_entry() -> bool:
 	_rng.seed = _seed
 	var steps: int = int(_entry.get("steps", SMOKE_STEPS if str(_entry["kind"]) == "smoke" else _catalog.default_steps))
 	if str(_entry["kind"]) == "scripted":
-		steps = 0
-		for item: Variant in (_entry["actions"] as Array):
-			steps += int((item as Dictionary).get("repeat", 1))
+		steps = _budget(_entry["actions"])
 	if not _replay_arg.is_empty():
 		steps = _replay_actions.size()
 		if _until >= 0:
@@ -454,6 +469,21 @@ func _choose_entry() -> bool:
 	_max_steps = mini(steps, _steps_arg) if _steps_arg >= 0 else steps
 	_cap_own = _steps_arg < 0 and _until < 0
 	return true
+
+
+## The most steps these scripted steps can take.
+func _budget(items: Array) -> int:
+	var total: float = 0.0
+	for item: Variant in items:
+		var step: Dictionary = item
+		var once: int = _budget(step["steps"]) if step.has("steps") else 1
+		total += float(once) * float(_tries(step))
+	return int(minf(total, MOST_STEPS))
+
+
+## How often a scripted step is played at most.
+func _tries(step: Dictionary) -> int:
+	return int(step["at_most"]) if step.has("until") else int(step.get("repeat", 1))
 
 
 func _load_game_parts() -> bool:
@@ -514,29 +544,132 @@ func _stopped() -> bool:
 
 
 func _play_scripted() -> void:
-	for item: Variant in (_entry["actions"] as Array):
-		var step: Dictionary = item
-		for _repeat: int in int(step.get("repeat", 1)):
-			if _stopped():
-				return
-			var action: Dictionary = _offered(str(step["do"]))
-			if action.is_empty():
-				_finding("scenario", "%s isn't offered now (offered: %s)" % [step["do"], _offered_ids()])
+	await _play_steps(_entry["actions"], "")
+
+
+## Plays scripted steps in order. False when the scenario ends here (a finding that stops the run, or
+## the step cap).
+func _play_steps(items: Array, prefix: String) -> bool:
+	for index: int in items.size():
+		if not await _play_item(items[index], prefix + str(index + 1)):
+			return false
+	return true
+
+
+## One scripted step with its repeats, its until and its expect. False when the scenario ends here.
+func _play_item(step: Dictionary, number: String) -> bool:
+	var until: bool = step.has("until")
+	var most: int = _tries(step)
+	var tries: int = 0
+	var passed_over: int = 0
+	while until or tries < most:
+		if until:
+			if await _until_holds(step):
+				break
+			if _halt or _done:
+				return false
+			if tries >= most:
+				_finding("scenario", "%s: tried %d time%s (its at_most), and its until still doesn't hold: %s; the state is %s" % [
+					_step_name(step, number), tries, "" if tries == 1 else "s", _unmet(step["until"], _state()), _state_text()])
 				await _report_pending(PackedStringArray())
-				return
-			await _do(action)
-		if step.has("expect") and not _halt and not _done:
-			var problem: String = _expect(step["expect"])
-			if not problem.is_empty():
-				_finding("expect", "after %s: %s" % [step["do"], problem])
-				await _report_pending(PackedStringArray())
+				return false
+		var before: int = _step
+		if not await _try(step, number):
+			return false
+		tries += 1
+		if _step == before:
+			if bool(step.get("optional", false)):
+				passed_over += 1
+			if most > 1:
+				# Everything in it was passed over: let the game move before the next try.
+				await _pass_frames(1)
+				_look()
+				if _halt or _done:
+					return false
+	if _halt or _done:
+		return false
+	if step.has("expect") and (passed_over == 0 or passed_over < tries):
+		await _wait_for_effect(step, step["expect"])
+		if _halt or _done:
+			return false
+		var problem: String = _expect(step["expect"])
+		if not problem.is_empty():
+			_finding("expect", "after %s: %s" % [_step_name(step, number), problem])
+			await _report_pending(PackedStringArray())
+	return true
+
+
+## Plays a scripted step once. False when the scenario ends here.
+func _try(step: Dictionary, number: String) -> bool:
+	if step.has("steps"):
+		return await _play_steps(step["steps"], number + ".")
+	if step.has("wait"):
+		if _step >= _max_steps:
+			return false
+		await _do({"id": "wait", "label": _step_name(step, ""), "kind": "wait", "frames": _to_frames(step["wait"])})
+		return not _halt and not _done
+	var optional: bool = bool(step.get("optional", false))
+	if not optional:
+		if _steps_arg >= 0 and _step >= _max_steps:
+			return false
+		await _idle()
+		if _halt or _done:
+			return false
+	var action: Dictionary = _offered(str(step["do"]))
+	if action.is_empty():
+		if optional:
+			return true
+		_finding("scenario", "%s isn't offered now (offered: %s)" % [_step_name(step, number), _offered_ids()])
+		await _report_pending(PackedStringArray())
+		return false
+	if _step >= _max_steps:
+		return false
+	var hold: int = _to_frames(step["hold"]) if step.has("hold") else 0
+	if hold > 0 and (str(action["kind"]) != "ui" or not action.has("input")):
+		_finding("scenario", "%s can't be held: hold needs an action with `input`, a key or a pad button" % _step_name(step, number))
+		await _report_pending(PackedStringArray())
+		return false
+	await _do(action, hold)
+	return not _halt and not _done
+
+
+func _until_holds(step: Dictionary) -> bool:
+	await _wait_for_effect(step, step["until"])
+	return _unmet(step["until"], _state()).is_empty()
+
+
+## Before a condition is judged: when it doesn't hold yet and the step ended with an action that keeps
+## everybody busy (nothing is offered), waits until something is offered again, so what the action
+## leads to counts. A step that ends with a wait or an optional action is judged as it is.
+func _wait_for_effect(step: Dictionary, condition: Variant) -> void:
+	var last: Dictionary = step
+	while last.has("steps"):
+		last = (last["steps"] as Array).back()
+	if last.has("do") and not bool(last.get("optional", false)) and _actions.is_empty() and not _unmet(condition, _state()).is_empty():
+		await _idle()
+
+
+## A scripted step as the findings name it: the action or the wait, with its place in the scenario
+## (action 3.2 is step 2 of the group that is action 3) where the name alone wouldn't find it.
+func _step_name(step: Dictionary, number: String) -> String:
+	if step.has("steps"):
+		return "action %s (a group of steps)" % number
+	var text: String = str(step["do"]) if step.has("do") else "wait %s s" % step["wait"]
+	if number.is_empty() or (step.has("do") and not number.contains(".") and not step.has("until")):
+		return text
+	return "action %s (%s)" % [number, text]
+
+
+func _to_frames(seconds: Variant) -> int:
+	return maxi(1, roundi(float(seconds) * FPS))
 
 
 func _play_strategy() -> void:
 	var strategy: String = str(_entry["strategy"])
 	var weights: Dictionary = _entry.get("weights", {})
 	while not _stopped() and not _run_over():
-		if _actions.is_empty():
+		await _idle()
+		if _actions.is_empty() or _halt or _done or _run_over():
 			return
 		var action: Dictionary = {}
 		match strategy:
@@ -582,6 +715,7 @@ func _play_smoke() -> void:
 		var before: int = _turns
 		var steps_before: int = _step
 		for _index: int in per_turn:
+			await _idle()
 			var others: Array[Dictionary] = _others()
 			if others.is_empty() or _stopped() or _run_over():
 				break
@@ -590,11 +724,14 @@ func _play_smoke() -> void:
 			if picked.is_empty():
 				break
 			await _do(picked)
+		if not _stopped():
+			await _idle()
 		if _stopped() or _run_over():
 			break
 		var progress: Dictionary = _progress_action()
 		if not progress.is_empty():
 			await _do(progress)
+			await _idle()   # a turn that takes a moment moves on at its end
 		elif _others().is_empty() or _step == steps_before:
 			break
 		if _turns > before:
@@ -613,6 +750,9 @@ func _open_views(targets: PackedStringArray, opened: Dictionary, depth: int) -> 
 	for id: String in targets:
 		if opened.has(id) or _stopped():
 			continue
+		await _idle()
+		if _halt or _done:
+			return
 		var action: Dictionary = {}
 		for candidate: Dictionary in _actions:
 			if str(candidate.get("opens", "")) == id:
@@ -621,6 +761,7 @@ func _open_views(targets: PackedStringArray, opened: Dictionary, depth: int) -> 
 		if action.is_empty():
 			continue
 		await _do(action)
+		await _idle()   # a view that opens with an animation may be there only when it ends
 		if _halt or _done:
 			return
 		if _view != id:
@@ -642,6 +783,9 @@ func _back_to(view: String) -> void:
 	for _attempt: int in 3:
 		if _view == view or _stopped():
 			return
+		await _idle()
+		if _view == view or _halt or _done:
+			return
 		var back: Dictionary = {}
 		for candidate: Dictionary in _actions:
 			if bool(candidate.get("back", false)):
@@ -659,20 +803,32 @@ func _play_from_save() -> void:
 		await _do({})
 
 
+## What the recording has for the next step, {} when nothing.
+func _recorded() -> Dictionary:
+	for item: Variant in _replay_actions:
+		if item is Dictionary and int((item as Dictionary).get("step", 0)) == _step + 1:
+			return item
+	return {}
+
+
 ## The recorded action for the next step, as offered now; {} (and the run halted) when the recording
 ## has no such step or the game doesn't offer it. A replay runs the scenario's own code, so its
 ## expects and smoke's checks are made again, with each step's action taken from the recording.
-func _recorded_action() -> Dictionary:
-	var recorded: Dictionary = {}
-	for item: Variant in _replay_actions:
-		if item is Dictionary and int((item as Dictionary).get("step", 0)) == _step + 1:
-			recorded = item
-			break
+func _recorded_action(recorded: Dictionary) -> Dictionary:
 	if recorded.is_empty():
 		_halt = true
 		return {}
-	if bool(recorded.get("synthetic", false)):
+	if _from_save and _step >= _save_step and int(recorded.get("gap", 0)) > 0:
+		# Without the scenario's own code, the time that passed between the steps comes from the recording.
+		await _pass_frames(int(recorded["gap"]))
+		_look()
+		if _halt or _done:
+			return {}
+	if bool(recorded.get("synthetic", false)) or str(recorded.get("kind", "")) == "wait":
 		return recorded
+	await _idle()
+	if _halt or _done:
+		return {}
 	var action: Dictionary = _offered(str(recorded.get("id", "")))
 	if action.is_empty():
 		_finding("replay", "step %d: %s isn't offered now, so the run went another way than the recorded one (offered: %s)" % [
@@ -733,10 +889,21 @@ func _pick(candidates: Array[Dictionary], weights: Dictionary) -> Dictionary:
 
 
 func _expect(expect: Variant) -> String:
-	var state: Dictionary = _state()
-	if expect is Callable:
-		return "" if bool((expect as Callable).call(state)) else "the expect returned false (state %s)" % JSON.stringify(state, "", false)
-	var wanted: Dictionary = expect
+	var problem: String = _unmet(expect, _state())
+	if expect is Callable and not problem.is_empty():
+		return "the expect returned false (state %s)" % _state_text()
+	return problem
+
+
+func _state_text() -> String:
+	return JSON.stringify(_state(), "", false)
+
+
+## Why a condition (a Dictionary of state values, or a Callable) doesn't hold, "" when it does.
+func _unmet(condition: Variant, state: Dictionary) -> String:
+	if condition is Callable:
+		return "" if bool((condition as Callable).call(state)) else "it returned false"
+	var wanted: Dictionary = condition
 	var wrong: PackedStringArray = PackedStringArray()
 	for key: Variant in wanted:
 		if not state.has(key) or not _same(state[key], wanted[key]):
@@ -767,10 +934,14 @@ func _run_over() -> bool:
 
 # --- a step -------------------------------------------------------------------------------------
 
-func _do(chosen: Dictionary) -> void:
+## Takes one step: performs the action (its key held for hold_frames), or lets a wait's frames pass.
+func _do(chosen: Dictionary, hold_frames: int = 0) -> void:
 	var action: Dictionary = chosen
+	var hold: int = hold_frames
 	if not _replay_arg.is_empty():
-		action = _recorded_action()
+		var recorded: Dictionary = _recorded()
+		hold = int(recorded.get("hold", 0))
+		action = await _recorded_action(recorded)
 		if action.is_empty():
 			_halt = true
 			await _report_pending(PackedStringArray())
@@ -789,13 +960,26 @@ func _do(chosen: Dictionary) -> void:
 	for key: String in ["input", "node", "synthetic"]:
 		if action.has(key):
 			record[key] = action[key]
+	if kind == "wait":
+		record["frames"] = int(action["frames"])
+	if hold > 0:
+		record["hold"] = hold
+	if _frame > _step_end:
+		record["gap"] = _frame - _step_end
 	_taken.append(record)
-	_log.call("log_event", "autoplay", "autoplay.step", "step %d: %s (%s)" % [_step, record["label"], route if kind == "ui" else "api"],
-		{"step": _step, "action": id, "kind": kind, "route": route})
+	_log.call("log_event", "autoplay", "autoplay.step", "step %d: %s (%s%s)" % [_step, record["label"], route if kind == "ui" else kind,
+		", held %s s" % snappedf(float(hold) / FPS, 0.01) if hold > 0 else ""], {"step": _step, "action": id, "kind": kind, "route": route})
+	if kind == "wait":
+		# Exactly this long: no settling, and no slow or softlock check for time that was asked for.
+		await _pass_frames(int(action["frames"]))
+		_step_end = _frame
+		await _observe(PackedStringArray(), true, false)
+		return
 	var started: int = Time.get_ticks_msec()
+	_held_ms = 0
 	var problem: String = ""
 	if kind == "ui":
-		problem = await _press(action)
+		problem = await _press(action, hold)
 	else:
 		var result: Dictionary = await _call(Callable(_adapter, "perform").bind(action))
 		if not bool(result["done"]):
@@ -804,7 +988,8 @@ func _do(chosen: Dictionary) -> void:
 		elif not bool(result["value"]):
 			problem = "perform() returned false for %s, which list_actions() offered" % id
 	await _settle()
-	var seconds: float = (Time.get_ticks_msec() - started) / 1000.0
+	_step_end = _frame
+	var seconds: float = (Time.get_ticks_msec() - started - _held_ms) / 1000.0
 	if not problem.is_empty():
 		_finding("drive", problem)
 	if seconds > _catalog.step_seconds:
@@ -814,9 +999,9 @@ func _do(chosen: Dictionary) -> void:
 
 
 ## Performs a ui action through real input. Returns what went wrong, or "".
-func _press(action: Dictionary) -> String:
+func _press(action: Dictionary, hold: int = 0) -> String:
 	if action.has("input"):
-		return await _press_input(str(action["input"]))
+		return await _press_input(str(action["input"]), hold)
 	var wanted: String = str(action.get("node", "")).trim_prefix("%")
 	var lint: UiLint = UiLint.new()
 	lint.map(root, root.get_final_transform(), root.size)
@@ -870,9 +1055,10 @@ func _press(action: Dictionary) -> String:
 
 
 ## Presses and releases an InputMap action through its first key, else its first pad button, else
-## the action itself. The press has to register: a text field with focus would take the key, and
-## the play log, which logs every action it polls as pressed, must have a line for it.
-func _press_input(action_name: String) -> String:
+## the action itself, held for `hold` frames (at least one). The press has to register: a text field
+## with focus would take the key, and the play log, which logs every action it polls as pressed, must
+## have a line for it.
+func _press_input(action_name: String, hold: int = 0) -> String:
 	if not InputMap.has_action(action_name):
 		return "the InputMap has no action %s" % action_name
 	var focus: Control = root.gui_get_focus_owner()
@@ -898,11 +1084,15 @@ func _press_input(action_name: String) -> String:
 	down.set("pressed", true)
 	if down is InputEventAction:
 		(down as InputEventAction).strength = 1.0
-	Input.parse_input_event(down)
-	await _frames(1)
 	var up: InputEvent = chosen.duplicate() as InputEvent
 	up.set("pressed", false)
-	Input.parse_input_event(up)
+	var pressed_at: int = Time.get_ticks_msec()
+	_held = up
+	Input.parse_input_event(down)
+	await _frames(maxi(1, hold))
+	if hold > 0:
+		_held_ms = Time.get_ticks_msec() - pressed_at
+	_release()
 	await _frames(1)
 	if logged:
 		var lines: Array = _log.call("captured")
@@ -912,6 +1102,17 @@ func _press_input(action_name: String) -> String:
 				return ""
 		return "the press of %s never registered as the action (the play log has no input.action line for it)" % action_name
 	return ""
+
+
+## Releases the key or button that is down, if one is; `now` hands the release to the game at once, for
+## a run that stops during a hold.
+func _release(now: bool = false) -> void:
+	if _held == null:
+		return
+	Input.parse_input_event(_held)
+	_held = null
+	if now:
+		Input.flush_buffered_events()
 
 
 ## Calls a method of the adapter that may await, giving up after stuck_seconds:
@@ -933,7 +1134,41 @@ func _call(callable: Callable) -> Dictionary:
 func _frames(count: int) -> void:
 	for _index: int in count:
 		await process_frame
+		_frame += 1
 		_beat_ms = Time.get_ticks_msec()
+
+
+## Lets frames of game time pass; when nothing is offered, it keeps looking for the end of that, and
+## stops when it has lasted too long.
+func _pass_frames(count: int) -> void:
+	for _index: int in count:
+		if _halt or _done:
+			return
+		await _frames(1)
+		if _idle_since >= 0:
+			_look()
+
+
+## While nothing is offered and the run isn't over: waits until something is, or until that is a finding.
+func _idle() -> void:
+	while _actions.is_empty() and not _halt and not _done and not _run_over():
+		while _idle_since >= 0 and not _halt and not _done:
+			await _pass_frames(1)
+		if not _done:
+			await _observe(PackedStringArray(), true, false)
+
+
+## Reads what is offered now, and since when nothing is.
+func _look() -> void:
+	_actions = _legal()
+	if not _actions.is_empty() or _run_over():
+		_idle_since = -1
+		return
+	if _idle_since < 0:
+		_idle_since = _frame
+	if not _halt and _frame - _idle_since >= roundi(_catalog.no_action_seconds * FPS):
+		_finding("no-actions", "list_actions() offers nothing, but the run isn't over (view %s), for %s seconds of game time (no_action_seconds)" % [
+			_view if not _view.is_empty() else "(none)", _catalog.no_action_seconds])
 
 
 ## Waits settle_frames, then while a finite Tween is still running (up to tween_frames), so
@@ -964,8 +1199,9 @@ func _log_in_run_dir() -> bool:
 # --- invariants ---------------------------------------------------------------------------------
 
 ## Reads the play log's new lines, checks the invariants, and writes the screenshots and findings of
-## this step.
-func _observe(reasons: PackedStringArray, check: bool = true) -> void:
+## this step. acted is false after time that passed without an action, which the softlock check doesn't
+## count.
+func _observe(reasons: PackedStringArray, check: bool = true, acted: bool = true) -> void:
 	_log.call("flush_engine_log")
 	var lines: Array = _log.call("stop_capture")
 	_log.call("start_capture")
@@ -993,12 +1229,9 @@ func _observe(reasons: PackedStringArray, check: bool = true) -> void:
 			_check_orphans()
 		_turn = turn
 	if check:
-		_actions = _legal()
-		var over: bool = _run_over()
-		if _actions.is_empty() and not over:
-			_finding("no-actions", "list_actions() offers nothing, but the run isn't over (view %s)" % (_view if not _view.is_empty() else "(none)"))
+		_look()
 		_check_view()
-		_check_softlock(over)
+		_check_softlock(_run_over(), acted)
 		if _invariants != null:
 			var problems: Variant = _invariants.call("check", _state(), _adapter)
 			if problems is PackedStringArray or problems is Array:
@@ -1083,7 +1316,7 @@ func _has_focusable(node: Node) -> bool:
 	return false
 
 
-func _check_softlock(over: bool) -> void:
+func _check_softlock(over: bool, acted: bool) -> void:
 	var reason: String = str(_adapter.progress_block_reason())
 	if over or reason.is_empty():
 		_blocked = false
@@ -1098,6 +1331,8 @@ func _check_softlock(over: bool) -> void:
 		_blocked = true
 		_block_steps = 0
 		_block_tried = {}
+		return
+	if not acted:
 		return
 	_block_steps += 1
 	_block_tried[_last_action] = true
@@ -1155,10 +1390,13 @@ func _report_pending(reasons: PackedStringArray, render: bool = true) -> void:
 	var all: PackedStringArray = reasons.duplicate()
 	for finding: Dictionary in _pending:
 		_reason(all, str(finding["kind"]))
+	var bases: Dictionary = {}
+	for reason: String in all:
+		bases[reason] = _base(reason)
 	var findings: Array[Dictionary] = _pending
 	_pending = []
 	for finding: Dictionary in findings:
-		var base: String = "%04d-%s" % [_step, finding["kind"]]
+		var base: String = bases[str(finding["kind"])]
 		finding["screenshot"] = base + ".png" if _images else ""
 		finding["elements"] = base + ".elements.json"
 		if _saved_before and int(finding["step"]) > 0:
@@ -1171,9 +1409,11 @@ func _report_pending(reasons: PackedStringArray, render: bool = true) -> void:
 			"screenshot": finding["screenshot"], "elements": finding["elements"]})
 	if not all.is_empty():
 		if render:
-			await _shot(all)
+			await _shot(bases)
+			if not _halt and not _done and not reasons.has("end"):
+				_look()   # the game moved on by a frame
 		else:
-			_shot_now(all, null)
+			_shot_now(bases, null)
 	for finding: Dictionary in findings:
 		var where: String = " · %s %s · repro %s" % ["screenshot" if _images else "element map",
 			_run_dir.trim_prefix("res://").path_join(str(finding["screenshot"]) if _images else str(finding["elements"])),
@@ -1187,17 +1427,29 @@ func _report_pending(reasons: PackedStringArray, render: bool = true) -> void:
 		_write_repro()
 
 
-func _shot(reasons: PackedStringArray) -> void:
+## The file name for a screenshot of this step, `<step>-<reason>`. A step can come to the same reason
+## again, when time passes after it with nothing offered: that one ends in -2, so the first is kept.
+func _base(reason: String) -> String:
+	var base: String = "%04d-%s" % [_step, reason]
+	_bases[base] = int(_bases.get(base, 0)) + 1
+	return base if int(_bases[base]) == 1 else "%s-%d" % [base, _bases[base]]
+
+
+## Takes a frame, with images or without, so a game in real time is as far along in both and a run
+## with screenshots replays the same with --no-images.
+func _shot(bases: Dictionary) -> void:
 	var image: Image = null
 	if _images:
 		await RenderingServer.frame_post_draw
 		_beat_ms = Time.get_ticks_msec()
 		image = root.get_texture().get_image()
-	_shot_now(reasons, image)
+	_shot_now(bases, image)
+	await process_frame
+	_beat_ms = Time.get_ticks_msec()
 
 
-## Writes `<step>-<reason>` .png, .elements.json and .map.png for each reason, from one frame.
-func _shot_now(reasons: PackedStringArray, image: Image) -> void:
+## Writes .png, .elements.json and .map.png for each reason under its base name, from one frame.
+func _shot_now(bases: Dictionary, image: Image) -> void:
 	var size: Vector2i = root.size
 	var to_pixels: Transform2D = root.get_final_transform()
 	if image != null:
@@ -1210,8 +1462,8 @@ func _shot_now(reasons: PackedStringArray, image: Image) -> void:
 	var map_image: Image = UiOverlay.draw_map(image, lint.elements + lint.pickables_3d) if image != null else null
 	var scene: Node = current_scene
 	var source: String = scene.scene_file_path if scene != null and is_instance_valid(scene) else ""
-	for reason: String in reasons:
-		var base: String = "%04d-%s" % [_step, reason]
+	for reason: String in bases:
+		var base: String = bases[reason]
 		var path: String = _run_dir.path_join(base)
 		_write(path + ".elements.json", lint.element_map(_view, reason, size, source))
 		if image != null:

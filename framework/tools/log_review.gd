@@ -358,10 +358,11 @@ func _analyse(path: String) -> Dictionary:
 					span.append(step)
 				else:
 					span[1] = step
-				var id: String = str(data.get("action", ""))
-				var taken: Dictionary = actions_taken.get(id, {"count": 0, "kind": str(data.get("kind", ""))})
-				taken["count"] = int(taken["count"]) + 1
-				actions_taken[id] = taken
+				if str(data.get("kind", "")) != "wait":   # a wait takes no action
+					var id: String = str(data.get("action", ""))
+					var taken: Dictionary = actions_taken.get(id, {"count": 0, "kind": str(data.get("kind", ""))})
+					taken["count"] = int(taken["count"]) + 1
+					actions_taken[id] = taken
 			"view.changed", "screenshot":
 				var view: String = str(data.get("view", entry.get("text", ""))) if event == "view.changed" else str(data.get("view", ""))
 				if event == "screenshot":
